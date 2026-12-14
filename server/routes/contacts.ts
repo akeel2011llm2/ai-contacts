@@ -1,0 +1,73 @@
+import type { FastifyInstance } from 'fastify';
+import { listContacts, getContact } from '../db/contacts.js';
+import { listNotes } from '../db/notes.js';
+import { lookupByNumber } from '../db/lookup.js';
+import { toVCard, toVCards } from '../vcard.js';
+
+function safeFilename(base: string, fallback: string): string {
+  const clean = base.replace(/[^\w.-]+/g, '_').slice(0, 60) || fallback;
+  return `"${clean}.vcf"`;
+}
+
+export default function contactRoutes(app: FastifyInstance) {
+  app.get('/contacts', async (req, reply) => {
+    const q = (req.query as Record<string, string>)?.q;
+    const limit = Number((req.query as Record<string, string>)?.limit ?? 100);
+    const offset = Number((req.query as Record<string, string>)?.offset ?? 0);
+    return listContacts({ q, limit, offset });
+  });
+
+  /** Reverse number lookup: type an (unknown) phone number, get the owners. */
+  app.get('/contacts/lookup', async (req, reply) => {
+    const number = String((req.query as Record<string, string>)?.number ?? '').trim();
+    if (!number) return reply.code(400).send({ error: 'number is required' });
+    return lookupByNumber(number);
+  });
+
+  /** vCard export — all contacts, or a subset via ?ids=g1,g2 */
+  app.get('/contacts/vcard', async (req, reply) => {
+    const ids = ((req.query as Record<string, string>)?.ids ?? '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    let contacts;
+    if (ids.length > 0) {
+      contacts = ids
+        .map((id) => getContact(id))
+        .filter((c): c is NonNullable<typeof c> => Boolean(c));
+      if (contacts.length === 0) return reply.code(404).send({ error: 'no matching contacts' });
+      const file = contacts.length === 1
+        ? safeFilename(contacts[0].name ?? '', 'contact')
+        : `contacts-${contacts.length}`;
+      return reply
+        .type('text/vcard; charset=utf-8')
+        .header('Content-Disposition', `attachment; filename=${file}`)
+        .send(toVCards(contacts));
+    }
+
+    const all = listContacts({ limit: 100000 }).contacts;
+    return reply
+      .type('text/vcard; charset=utf-8')
+      .header('Content-Disposition', `attachment; filename="ai-contacts-${all.length}"`)
+      .send(toVCards(all));
+  });
+
+  app.get('/contacts/:gId', async (req, reply) => {
+    const { gId } = req.params as { gId: string };
+    const contact = getContact(gId);
+    if (!contact) return reply.code(404).send({ error: 'contact not found' });
+    return { ...contact, notes: listNotes(gId) };
+  });
+
+  /** vCard export for a single contact. */
+  app.get('/contacts/:gId/vcard', async (req, reply) => {
+    const { gId } = req.params as { gId: string };
+    const contact = getContact(gId);
+    if (!contact) return reply.code(404).send({ error: 'contact not found' });
+    return reply
+      .type('text/vcard; charset=utf-8')
+      .header('Content-Disposition', `attachment; filename=${safeFilename(contact.name ?? '', 'contact')}`)
+      .send(toVCard(contact));
+  });
+}
