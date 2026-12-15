@@ -1,97 +1,94 @@
-import { api, type AuthStatus } from '../lib/api';
+import type { Tab } from '../lib/ui';
+import { Avatar } from './Avatar';
+import { BrandMark } from './Brand';
+import { Icon } from './Icon';
 
 interface Props {
-  auth: AuthStatus | null;
-  connected: boolean;
-  lastSyncAt: string | null;
-  syncing: boolean;
-  total: number;
-  onSync: () => void;
-  onRefreshAuth: () => void;
+  meEmail: string;
+  isAdmin: boolean;
+  pendingCount: number;
+  onOpenAdmin: () => void;
+  onOpenAccount: () => void;
+  activeTab: Tab;
+  query: string;
+  onQueryChange: (value: string) => void;
+  onGoTab: (tab: Tab) => void;
 }
 
-export function TopBar({ auth, connected, lastSyncAt, syncing, total, onSync, onRefreshAuth }: Props) {
-  const connect = async () => {
-    if (!auth?.configured) {
-      alert(
-        'Google OAuth is not configured yet.\n\n' +
-          '1) Create an OAuth client (Web) in Google Cloud Console with redirect URI http://localhost:8787/api/auth/callback\n' +
-          '2) Put GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in the .env file\n' +
-          '3) Restart the server',
-      );
-      return;
-    }
-    const { url } = await fetch('/api/auth/url').then((r) => r.json());
-    window.open(url, '_blank', 'width=600,height=700');
-  };
+const TABS: { id: Tab; label: string; icon: string }[] = [
+  { id: 'contacts', label: 'Contacts', icon: 'users' },
+  { id: 'ai', label: 'Ask AI', icon: 'spark' },
+  { id: 'duplicates', label: 'Duplicates', icon: 'copy' },
+];
 
-  const disconnect = async () => {
-    if (!confirm('Disconnect Google? (Local notes stay on this machine)')) return;
-    await fetch('/api/auth/disconnect', { method: 'POST' });
-    onRefreshAuth();
-  };
-
-  const exportAll = async () => {
-    try {
-      await api.exportVCard();
-    } catch (e) {
-      alert((e as Error).message);
-    }
-  };
-
+export function TopBar({
+  meEmail,
+  isAdmin,
+  pendingCount,
+  onOpenAdmin,
+  onOpenAccount,
+  activeTab,
+  query,
+  onQueryChange,
+  onGoTab,
+}: Props) {
   return (
-    <header className="flex items-center gap-4 border-b border-stone-200 bg-white px-4 py-3">
-      <div className="flex items-center gap-2">
-        <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-lg text-white shadow-sm">
-          ✦
-        </div>
-        <div>
-          <h1 className="text-sm font-bold leading-tight">AI Contacts</h1>
-          <p className="text-xs leading-tight text-stone-400">
-            {connected ? auth?.email ?? 'connected' : 'local-first'}
-          </p>
-        </div>
-      </div>
+    <header className="topbar">
+      <button type="button" className="brand" onClick={() => onGoTab('contacts')} title="AI Contacts home">
+        <BrandMark />
+        <span className="brand__text">AI <span className="mark">Contacts</span></span>
+      </button>
 
-      <div className="ml-auto flex items-center gap-2">
-        {lastSyncAt && (
-          <span className="hidden text-xs text-stone-400 sm:inline">
-            synced {new Date(lastSyncAt).toLocaleString()}
-          </span>
-        )}
-
-        <button
-          onClick={onSync}
-          disabled={!connected || syncing}
-          className="rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm font-medium text-stone-700 transition hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          {syncing ? 'Syncing…' : `Sync${total ? ` (${total})` : ''}`}
-        </button>
-
-        <button
-          onClick={exportAll}
-          title="Export all contacts as a vCard file"
-          className="rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm font-medium text-stone-700 transition hover:bg-stone-50"
-        >
-          ⬇ Export
-        </button>
-
-        {connected ? (
+      <nav className="nav" aria-label="Main navigation">
+        {TABS.map((t) => (
           <button
-            onClick={disconnect}
-            className="rounded-lg border border-stone-300 px-3 py-1.5 text-sm text-stone-500 transition hover:bg-stone-50"
+            key={t.id}
+            type="button"
+            onClick={() => onGoTab(t.id)}
+            data-action={t.id === 'contacts' ? 'go-contacts' : undefined}
+            className={`nav__item ${activeTab === t.id ? 'btn-pop is-active' : ''}`}
+            aria-current={activeTab === t.id ? 'page' : undefined}
           >
-            Disconnect
+            <Icon name={t.icon} />
+            <span>{t.label}</span>
           </button>
-        ) : (
-          <button
-            onClick={connect}
-            className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white shadow-sm transition hover:bg-indigo-500"
-          >
-            Connect Google
-          </button>
-        )}
-      </div>
+        ))}
+      </nav>
+
+      <label className="search" htmlFor="global-search">
+        <Icon name="search" />
+        <input
+          id="global-search"
+          className="search__input"
+          type="search"
+          value={query}
+          onChange={(e) => onQueryChange(e.target.value)}
+          onFocus={() => onGoTab('contacts')}
+          placeholder="Search name, phone, notes…"
+          aria-label="Search contacts"
+          autoComplete="off"
+        />
+        <kbd>Ctrl K</kbd>
+      </label>
+
+      {isAdmin && pendingCount > 0 && (
+        <button type="button" className="btn-pop approvals-btn hide-sm" onClick={onOpenAdmin}>
+          <Icon name="users" />
+          <span>Approvals</span>
+          <span className="status-pill is-pending" style={{ height: 19 }}>{pendingCount}</span>
+        </button>
+      )}
+
+      <button
+        type="button"
+        className="acct-btn"
+        onClick={onOpenAccount}
+        title={`${meEmail} — account & settings`}
+        aria-label="Account and settings"
+      >
+        <Avatar name={meEmail} photo={null} size={28} />
+        {isAdmin && pendingCount > 0 && <span className="acct-btn__dot" aria-hidden="true" />}
+      </button>
     </header>
   );
 }

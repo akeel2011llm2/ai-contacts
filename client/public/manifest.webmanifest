@@ -1,0 +1,36 @@
+{
+  "name": "AI Contacts",
+  "short_name": "Contacts",
+  "description": "Private AI-powered contacts workspace — search, call and remember everyone.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#f3ece2",
+  "theme_color": "#f3ece2",
+  "categories": ["contacts", "productivity", "utilities"],
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icons/apple-touch-icon.png", "sizes": "180x180", "type": "image/png", "purpose": "any" }
+  ],
+  "shortcuts": [
+    {
+      "name": "Ask AI",
+      "short_name": "Ask AI",
+      "description": "Ask a question about your contacts",
+      "url": "/?tab=ai",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Duplicates",
+      "short_name": "Duplicates",
+      "description": "Review possible duplicate contacts",
+      "url": "/?tab=duplicates",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
+}

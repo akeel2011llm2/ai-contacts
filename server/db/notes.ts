@@ -69,6 +69,12 @@ export function listNotes(gId: string): Note[] {
   return rows.map(parseRow);
 }
 
+/** Every note for the current user, oldest first (used by spreadsheet export). */
+export function listAllNotes(): Note[] {
+  const rows = db.prepare('SELECT * FROM notes ORDER BY created_at ASC').all() as NoteRow[];
+  return rows.map(parseRow);
+}
+
 export function setPushed(id: number, pushed: boolean): void {
   db.prepare('UPDATE notes SET pushed_to_google = ? WHERE id = ?').run(pushed ? 1 : 0, id);
 }

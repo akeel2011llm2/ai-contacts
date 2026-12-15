@@ -1,8 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import { listContacts, getContact } from '../db/contacts.js';
-import { listNotes } from '../db/notes.js';
+import { listAllNotes, listNotes } from '../db/notes.js';
 import { lookupByNumber } from '../db/lookup.js';
 import { toVCard, toVCards } from '../vcard.js';
+import { contactsToXlsx, xlsxFilename } from '../xlsx.js';
 
 function safeFilename(base: string, fallback: string): string {
   const clean = base.replace(/[^\w.-]+/g, '_').slice(0, 60) || fallback;
@@ -51,6 +52,38 @@ export default function contactRoutes(app: FastifyInstance) {
       .type('text/vcard; charset=utf-8')
       .header('Content-Disposition', `attachment; filename="ai-contacts-${all.length}"`)
       .send(toVCards(all));
+  });
+
+  /**
+   * Excel export. With `ids`, exports exactly those contacts in that order
+   * (used for Ask AI results); without `ids`, exports every contact.
+   */
+  app.post('/contacts/xlsx', async (req, reply) => {
+    const body = (req.body ?? {}) as { ids?: unknown; query?: unknown };
+    const ids = Array.isArray(body.ids)
+      ? [...new Set(body.ids.filter((v): v is string => typeof v === 'string' && v.trim() !== ''))]
+      : [];
+    const query = typeof body.query === 'string' ? body.query.trim().slice(0, 300) : '';
+
+    let contacts;
+    let source: 'all' | 'ai-results';
+    if (ids.length > 0) {
+      contacts = ids
+        .map((id) => getContact(id))
+        .filter((c): c is NonNullable<typeof c> => Boolean(c));
+      if (contacts.length === 0) return reply.code(404).send({ error: 'no matching contacts' });
+      source = 'ai-results';
+    } else {
+      contacts = listContacts({ limit: 100000 }).contacts;
+      source = 'all';
+    }
+
+    const meta = { source, query: query || undefined };
+    const buffer = await contactsToXlsx(contacts, listAllNotes(), meta);
+    return reply
+      .type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      .header('Content-Disposition', `attachment; filename="${xlsxFilename(meta)}"`)
+      .send(buffer);
   });
 
   app.get('/contacts/:gId', async (req, reply) => {

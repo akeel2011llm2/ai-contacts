@@ -36,6 +36,30 @@ export interface AuthStatus {
   email: string | null;
 }
 
+export type AccessStatus = 'none' | 'pending' | 'approved' | 'denied';
+
+export interface MePayload {
+  email: string;
+  status: AccessStatus;
+  isAdmin: boolean;
+  adminEmail: string;
+}
+
+export interface AppUser {
+  email: string;
+  status: 'pending' | 'approved' | 'denied';
+  isAdmin: boolean;
+  requestedAt: string;
+  decidedAt: string | null;
+  decidedBy: string | null;
+}
+
+export interface AdminUsersResponse {
+  adminEmail: string;
+  pendingCount: number;
+  users: AppUser[];
+}
+
 export interface NumberMatch extends Contact {
   matched_phone: string;
   match: 'exact' | 'suffix';
@@ -84,14 +108,36 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  me: () => request<MePayload>('/me'),
+  requestAccess: () =>
+    request<{ email: string; status: 'pending' | 'approved' }>('/me/access-request', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+  adminUsers: () => request<AdminUsersResponse>('/admin/users'),
+  approveUser: (email: string) =>
+    request<AppUser>(`/admin/users/${encodeURIComponent(email)}/approve`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+  denyUser: (email: string) =>
+    request<AppUser>(`/admin/users/${encodeURIComponent(email)}/deny`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+
   authStatus: () => request<AuthStatus>('/auth/status'),
   authUrl: () => request<{ url: string }>('/auth/url'),
-  disconnect: () => request<{ ok: boolean }>('/auth/disconnect', { method: 'POST' }),
+  // No-payload POSTs must still send a JSON body: Fastify rejects empty
+  // bodies when content-type is application/json (400 "Bad Request").
+  disconnect: () =>
+    request<{ ok: boolean }>('/auth/disconnect', { method: 'POST', body: JSON.stringify({}) }),
 
   syncStatus: () => request<{ contactCount: number; lastSyncAt: string | null }>('/sync/status'),
   sync: () =>
     request<{ ok: boolean; imported: number; pruned: number; total: number; syncedAt: string }>('/sync', {
       method: 'POST',
+      body: JSON.stringify({}),
     }),
 
   listContacts: (q?: string, limit = 100, offset = 0) =>
@@ -115,21 +161,27 @@ export const api = {
   pushNotes: (gId: string) =>
     request<{ ok: boolean; pushed: number }>(`/contacts/${encodeURIComponent(gId)}/notes/push`, {
       method: 'POST',
+      body: JSON.stringify({}),
     }),
 
-  aiStatus: () =>
-    request<{
-      active: { id: string; label: string; chatModel: string; embedModel: string } | null;
-      error: string | null;
-      embedded: number;
-      totalContacts: number;
-    }>('/ai/status'),
+  aiStatus: () => request<AiStatusPayload>('/ai/status'),
+  aiSettings: (provider: string, chatModel?: string, embedModel?: string) =>
+    request<AiStatusPayload>('/ai/settings', {
+      method: 'POST',
+      body: JSON.stringify({ provider, chatModel, embedModel }),
+    }),
   aiEmbed: () =>
-    request<{ embedded: number; model: string; tookMs: number }>('/ai/embed', { method: 'POST' }),
+    request<{ embedded: number; model: string; tookMs: number }>('/ai/embed', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
   aiSearch: (q: string) =>
     request<{ q: string; contacts: AiSearchHit[] }>('/ai/search', { method: 'POST', body: JSON.stringify({ q }) }),
   aiAsk: (question: string) =>
-    request<{ answer: string; contacts: AiSearchHit[] }>('/ai/ask', { method: 'POST', body: JSON.stringify({ question }) }),
+    request<{ answer: string; contacts: AiSearchHit[]; understood?: AiUnderstood }>('/ai/ask', {
+      method: 'POST',
+      body: JSON.stringify({ question }),
+    }),
 
   /** Download a vCard file (one contact or all) and trigger the browser download. */
   exportVCard: (gId?: string) =>
@@ -137,10 +189,23 @@ export const api = {
       gId ? `/api/contacts/${encodeURIComponent(gId)}/vcard` : '/api/contacts/vcard',
       gId ? 'contact.vcf' : 'ai-contacts.vcf',
     ),
+
+  /** Export every contact, or a specific list (Ask AI results) as an Excel workbook. */
+  exportContactsXlsx: (opts: { ids?: string[]; query?: string } = {}) => {
+    const stamp = new Date().toISOString().slice(0, 10);
+    const filename = opts.ids?.length
+      ? `ai-contacts-results-${stamp}.xlsx`
+      : `ai-contacts-all-${stamp}.xlsx`;
+    return download('/api/contacts/xlsx', filename, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(opts),
+    });
+  },
 };
 
-async function download(url: string, filename: string): Promise<void> {
-  const res = await fetch(url);
+async function download(url: string, filename: string, init?: RequestInit): Promise<void> {
+  const res = await fetch(url, init);
   if (!res.ok) {
     let msg = `HTTP ${res.status}`;
     try {
@@ -168,5 +233,30 @@ export interface AiSearchHit {
   emails: PersonField[];
   photo_url: string | null;
   score: number;
-  via: 'semantic' | 'keyword' | 'both';
+  via: 'semantic' | 'keyword' | 'both' | 'structured';
+}
+
+export interface AiProviderInfo {
+  id: string;
+  label: string;
+  available: boolean;
+  chatModel: string;
+  embedModel: string;
+  chatModels: string[];
+  embedModels: string[];
+}
+
+export interface AiStatusPayload {
+  selectedProvider: string;
+  active: { id: string; label: string; chatModel: string; embedModel: string } | null;
+  error: string | null;
+  embedded: number;
+  totalContacts: number;
+  providers: AiProviderInfo[];
+}
+
+/** How the AI interpreted the question (structured filters + search terms). */
+export interface AiUnderstood {
+  filters: { type: string; value: string }[];
+  searchTerms: string[];
 }

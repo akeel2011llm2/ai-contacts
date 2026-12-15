@@ -1,12 +1,17 @@
 import { useState, type ReactNode } from 'react';
 import { api, type ContactWithNotes, type Note } from '../lib/api';
+import { toast } from '../lib/ui';
+import { Avatar } from './Avatar';
+import { Icon } from './Icon';
 
 interface Props {
   contact: ContactWithNotes;
   onChange: () => void;
+  showBack?: boolean;
+  onBack?: () => void;
 }
 
-export function ContactDetail({ contact, onChange }: Props) {
+export function ContactDetail({ contact, onChange, showBack = false, onBack }: Props) {
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [noteError, setNoteError] = useState<string | null>(null);
@@ -18,6 +23,7 @@ export function ContactDetail({ contact, onChange }: Props) {
     try {
       await api.createNote(contact.g_id, draft);
       setDraft('');
+      toast('Note added');
       onChange();
     } catch (e) {
       setNoteError((e as Error).message);
@@ -28,8 +34,13 @@ export function ContactDetail({ contact, onChange }: Props) {
 
   const deleteNote = async (id: number) => {
     if (!confirm('Delete this note?')) return;
-    await api.deleteNote(id);
-    onChange();
+    try {
+      await api.deleteNote(id);
+      toast('Note deleted');
+      onChange();
+    } catch (e) {
+      setNoteError((e as Error).message);
+    }
   };
 
   const pushToGoogle = async () => {
@@ -38,6 +49,7 @@ export function ContactDetail({ contact, onChange }: Props) {
     setNoteError(null);
     try {
       await api.pushNotes(contact.g_id);
+      toast('Notes pushed to Google');
       onChange();
     } catch (e) {
       setNoteError((e as Error).message);
@@ -49,156 +61,154 @@ export function ContactDetail({ contact, onChange }: Props) {
   const exportVCard = async () => {
     try {
       await api.exportVCard(contact.g_id);
+      toast('vCard downloaded');
     } catch (e) {
       setNoteError((e as Error).message);
     }
   };
 
+  const org = contact.orgs[0];
+
   return (
-    <div className="p-6">
-      <ContactHeader contact={contact} onExport={exportVCard} />
-
-      <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <FieldRow label="Phone" items={contact.phones} copyValue={(p) => p.value} render={(p) => (
-          <a key={p.value} href={`tel:${p.value}`} className="hover:underline">
-            {p.value}
-          </a>
-        )} empty="—" />
-        <FieldRow label="Email" items={contact.emails} copyValue={(e) => e.value} render={(e) => (
-          <a key={e.value} href={`mailto:${e.value}`} className="hover:underline">
-            {e.value}
-          </a>
-        )} empty="—" />
-        <FieldRow
-          label="Company"
-          items={contact.orgs}
-          render={(o) => <span key={o.name}>{[o.name, o.title].filter(Boolean).join(' · ')}</span>}
-          empty="—"
-        />
-        <FieldRow
-          label="Birthday"
-          items={contact.birthday ? [{ value: contact.birthday }] : []}
-          render={(b) => <span key={b.value}>{b.value}</span>}
-          empty="—"
-        />
-      </div>
-
-      {contact.biography && (
-        <div className="mt-6 rounded-lg border border-stone-200 bg-stone-50 p-4">
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-stone-400">
-            Notes in Google Contacts
-          </h3>
-          <p className="mt-1 whitespace-pre-wrap text-sm text-stone-600">{contact.biography}</p>
-        </div>
-      )}
-
-      <section className="mt-8">
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-base font-semibold">Notes</h2>
-          {contact.notes.length > 0 && (
-            <button
-              onClick={pushToGoogle}
-              disabled={busy}
-              className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-50"
-            >
-              Push all to Google
-            </button>
-          )}
-        </div>
-
-        <div className="rounded-lg border border-stone-200 bg-stone-50 p-3">
-          <textarea
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') void addNote();
-            }}
-            rows={3}
-            placeholder="Add a note… (Ctrl+Enter to save)"
-            className="w-full resize-y rounded-md border border-stone-300 bg-white px-3 py-2 text-sm outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100"
-          />
-          <div className="mt-2 flex items-center justify-between">
-            {noteError ? (
-              <span className="text-xs text-red-600">{noteError}</span>
-            ) : (
-              <span className="text-xs text-stone-400">Stored locally on this machine</span>
+    <>
+      <div className="page-head is-fresh">
+        {showBack && (
+          <button type="button" className="btn-ghost btn-sm" onClick={onBack} style={{ marginBlockEnd: 10 }}>
+            <Icon name="back" /> All contacts
+          </button>
+        )}
+        <div className="contact-hero">
+          <Avatar name={contact.name} photo={contact.photo_url} size={58} active />
+          <div className="contact-hero__meta">
+            <h1 className="page-title">{contact.name ?? '(unnamed)'}</h1>
+            {org?.name && (
+              <p className="page-sub">
+                {org.title ? `${org.title}, ` : ''}{org.name}
+              </p>
             )}
-            <button
-              onClick={addNote}
-              disabled={busy || !draft.trim()}
-              className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-indigo-500 disabled:opacity-40"
-            >
-              Add note
-            </button>
+            <div className="contact-actions">
+              {contact.phones[0] && (
+                <a className="btn-ghost" href={`tel:${contact.phones[0].value}`}>
+                  <Icon name="phone" /> Call
+                </a>
+              )}
+              {contact.phones[0] && (
+                <a className="btn-ghost" href={`sms:${contact.phones[0].value}`}>
+                  <Icon name="msg" /> Message
+                </a>
+              )}
+              {contact.emails[0] && (
+                <a className="btn-ghost" href={`mailto:${contact.emails[0].value}`}>
+                  <Icon name="mail" /> Email
+                </a>
+              )}
+              <button type="button" className="btn-ghost" onClick={exportVCard} title="Export vCard">
+                <Icon name="download" /> vCard
+              </button>
+            </div>
           </div>
         </div>
+      </div>
 
-        <ul className="mt-3 space-y-2">
-          {contact.notes.length === 0 && (
-            <li className="rounded-lg border border-dashed border-stone-300 p-4 text-center text-sm text-stone-400">
-              No notes yet. Write the first one — notes are searchable by the AI and can be
-              pushed to Google.
-            </li>
-          )}
-          {contact.notes.map((n) => (
-            <NoteCard key={n.id} note={n} onDelete={() => deleteNote(n.id)} />
-          ))}
-        </ul>
-      </section>
-    </div>
-  );
-}
+      <div className="sheet-stack">
+        <section className="card card-pad">
+          <div className="detail-grid">
+            <FieldRow
+              label="Phone"
+              items={contact.phones}
+              copyValue={(p) => p.value}
+              render={(p) => <a href={`tel:${p.value}`}>{p.value}</a>}
+              empty="—"
+            />
+            <FieldRow
+              label="Email"
+              items={contact.emails}
+              copyValue={(e) => e.value}
+              render={(e) => <a href={`mailto:${e.value}`}>{e.value}</a>}
+              empty="—"
+            />
+            <FieldRow
+              label="Company"
+              items={contact.orgs}
+              render={(o) => <span>{[o.name, o.title].filter(Boolean).join(' · ')}</span>}
+              empty="—"
+            />
+            <FieldRow
+              label="Birthday"
+              items={contact.birthday ? [{ value: contact.birthday }] : []}
+              render={(b) => <span>{b.value}</span>}
+              empty="—"
+            />
+          </div>
+        </section>
 
-function ContactHeader({ contact, onExport }: { contact: ContactWithNotes; onExport: () => void }) {
-  const actions = [
-    contact.phones[0] ? { label: 'Call', href: `tel:${contact.phones[0].value}`, icon: '📞' } : null,
-    contact.phones[0] ? { label: 'Message', href: `sms:${contact.phones[0].value}`, icon: '💬' } : null,
-    contact.emails[0] ? { label: 'Email', href: `mailto:${contact.emails[0].value}`, icon: '✉️' } : null,
-  ].filter(Boolean) as { label: string; href: string; icon: string }[];
-
-  return (
-    <div className="flex items-start gap-4">
-      {contact.photo_url ? (
-        <img src={contact.photo_url} alt="" className="h-16 w-16 rounded-2xl object-cover shadow-sm" />
-      ) : (
-        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-indigo-100 text-xl font-bold text-indigo-700">
-          {(contact.name ?? '?')
-            .split(/\s+/)
-            .map((w) => w[0])
-            .slice(0, 2)
-            .join('')
-            .toUpperCase()}
-        </div>
-      )}
-      <div className="min-w-0 flex-1">
-        <h1 className="truncate text-xl font-bold">{contact.name ?? '(unnamed)'}</h1>
-        {contact.orgs[0]?.name && (
-          <p className="text-sm text-stone-500">
-            {contact.orgs[0].title ? `${contact.orgs[0].title}, ` : ''}
-            {contact.orgs[0].name}
-          </p>
+        {contact.biography && (
+          <section className="card card-pad bio-card">
+            <span className="eyebrow">Notes in Google Contacts</span>
+            <p className="bio-text">{contact.biography}</p>
+          </section>
         )}
+
+        <section className="card card-pad">
+          <div className="section-head">
+            <h2 className="section-title">Notes</h2>
+            {contact.notes.length > 0 && (
+              <button
+                type="button"
+                onClick={pushToGoogle}
+                disabled={busy}
+                className="btn-ghost btn-sm"
+              >
+                <Icon name="download" /> Push all to Google
+              </button>
+            )}
+          </div>
+          <p className="ai-hint" style={{ marginTop: 4 }}>
+            Notes are stored privately and searched by AI. Push them to Google to keep them on your phone.
+          </p>
+
+          <div className="note-compose">
+            <textarea
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') void addNote();
+              }}
+              rows={3}
+              placeholder="Add a note… (Ctrl+Enter to save)"
+              className="field"
+              aria-label="New note"
+            />
+            <div className="note-compose__foot">
+              {noteError ? (
+                <span style={{ fontSize: 11.5, color: 'var(--warn-ink)' }}>{noteError}</span>
+              ) : (
+                <span style={{ fontSize: 11, color: 'var(--muted)' }}>Private to your account</span>
+              )}
+              <button
+                type="button"
+                onClick={addNote}
+                disabled={busy || !draft.trim()}
+                className="btn-pop btn-sm"
+              >
+                <Icon name="plus" /> Add note
+              </button>
+            </div>
+          </div>
+
+          <div className="note-list">
+            {contact.notes.length === 0 && (
+              <p className="empty-note">
+                No notes yet. Write the first one — notes are searchable by AI and can be pushed to Google.
+              </p>
+            )}
+            {contact.notes.map((n) => (
+              <NoteCard key={n.id} note={n} onDelete={() => void deleteNote(n.id)} />
+            ))}
+          </div>
+        </section>
       </div>
-      <div className="flex gap-2">
-        {actions.map((a) => (
-          <a
-            key={a.label}
-            href={a.href}
-            title={a.label}
-            className="flex h-9 w-9 items-center justify-center rounded-lg border border-stone-200 bg-white text-base transition hover:bg-stone-50"
-          >
-            {a.icon}
-          </a>
-        ))}
-        <button
-          onClick={onExport}
-          title="Export vCard"
-          className="flex h-9 w-9 items-center justify-center rounded-lg border border-stone-200 bg-white text-base transition hover:bg-stone-50"
-        >
-          ⬇
-        </button>
-      </div>
-    </div>
+    </>
   );
 }
 
@@ -217,28 +227,27 @@ function FieldRow<T>({
 }) {
   const [copied, setCopied] = useState<string | null>(null);
   const copy = (text: string) => {
-    void navigator.clipboard.writeText(text).catch(() => {});
+    void navigator.clipboard
+      .writeText(text)
+      .then(() => toast('Copied'))
+      .catch(() => {});
     setCopied(text);
     window.setTimeout(() => setCopied((c) => (c === text ? null : c)), 1500);
   };
 
   return (
     <div>
-      <h3 className="text-xs font-semibold uppercase tracking-wide text-stone-400">{label}</h3>
-      <div className="mt-1 space-y-0.5">
-        {items.length === 0 && <span className="text-sm text-stone-400">{empty}</span>}
+      <h3 className="field-label">{label}</h3>
+      <div className="field-values">
+        {items.length === 0 && <span className="field-row field-empty">{empty}</span>}
         {items.map((item, i) => {
           const value = copyValue ? copyValue(item) : null;
           return (
-            <div key={i} className="flex items-center gap-1 text-sm text-stone-700">
-              <span className="min-w-0 flex-1">{render(item)}</span>
+            <div key={i} className="field-row">
+              <span>{render(item)}</span>
               {value && (
-                <button
-                  onClick={() => copy(value)}
-                  title="Copy"
-                  className="shrink-0 rounded px-1 text-xs text-stone-300 transition hover:bg-stone-100 hover:text-stone-600"
-                >
-                  {copied === value ? '✓' : '⧉'}
+                <button type="button" onClick={() => copy(value)} title="Copy" className="copy-btn">
+                  <Icon name={copied === value ? 'check' : 'copy'} />
                 </button>
               )}
             </div>
@@ -251,25 +260,18 @@ function FieldRow<T>({
 
 function NoteCard({ note, onDelete }: { note: Note; onDelete: () => void }) {
   return (
-    <li className="group rounded-lg border border-stone-200 bg-white p-3 transition hover:border-stone-300">
-      <p className="whitespace-pre-wrap text-sm text-stone-700">{note.body}</p>
-      <div className="mt-2 flex items-center gap-3 text-xs text-stone-400">
+    <div className="note-card">
+      <p className="note-card__body">{note.body}</p>
+      <div className="note-card__meta">
         <span>{new Date(note.created_at).toLocaleDateString()}</span>
         {note.tags.map((t) => (
-          <span key={t} className="rounded-full bg-stone-100 px-2 py-0.5 text-stone-500">
-            #{t}
-          </span>
+          <span key={t} className="tag tag--sky tag--sm">#{t}</span>
         ))}
         {note.pushed_to_google === 1 && (
-          <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-600">in Google</span>
+          <span className="tag tag--mint tag--sm">In Google</span>
         )}
-        <button
-          onClick={onDelete}
-          className="ml-auto text-stone-300 opacity-0 transition group-hover:opacity-100 hover:text-red-500"
-        >
-          delete
-        </button>
+        <button type="button" onClick={onDelete} className="note-delete">delete</button>
       </div>
-    </li>
+    </div>
   );
 }

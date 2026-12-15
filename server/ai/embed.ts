@@ -1,6 +1,6 @@
-import { db, nowIso } from '../db/db.js';
+import { currentUserEmail, db, nowIso } from '../db/db.js';
 import { listContacts, type StoredContact } from '../db/contacts.js';
-import { getProvider } from './provider.js';
+import { getProvider, effectiveEmbedModel } from './provider.js';
 
 /** One searchable text blob per contact: identity + data + all notes. */
 export function contactText(c: StoredContact, noteBodies: string[]): string {
@@ -17,7 +17,9 @@ export function contactText(c: StoredContact, noteBodies: string[]): string {
   if (c.birthday) parts.push(`Birthday: ${c.birthday}`);
   if (c.biography) parts.push(`Google notes: ${c.biography}`);
   for (const n of noteBodies) parts.push(`Note: ${n}`);
-  return parts.join('\n');
+  // Cloudflare Workers AI (and some other providers) reject empty embedding
+  // inputs; contacts with no fields at all still need a non-empty placeholder.
+  return parts.join('\n').trim() || '(contact with no details)';
 }
 
 // BLOBs in/out as Float32 bytes (better-sqlite3 hands us Buffers).
@@ -45,6 +47,13 @@ export function embeddingCount(): number {
   return row.n;
 }
 
+/** Count embeddings produced by a specific model (vectors are keyed by model). */
+export function embeddingCountForModel(model: string): number {
+  if (!model) return 0;
+  const row = db.prepare("SELECT COUNT(*) AS n FROM embeddings WHERE entity = 'contact' AND model = ?").get(model) as { n: number };
+  return row.n;
+}
+
 /** Re-embed a single contact (after note changes). Fire-and-forget safe. */
 export function reembedContactBackground(gId: string): void {
   (async () => {
@@ -53,8 +62,9 @@ export function reembedContactBackground(gId: string): void {
     if (!c) return;
     const notes = (db.prepare('SELECT body FROM notes WHERE g_id = ?').all(gId) as { body: string }[]).map((n) => n.body);
     const provider = await getProvider();
-    const [v] = await provider.embed([contactText(c, notes)]);
-    upsertEmbedding('contact', gId, provider.embedModel, v);
+    const model = effectiveEmbedModel(provider);
+    const [v] = await provider.embed([contactText(c, notes)], model);
+    upsertEmbedding('contact', gId, model, v);
     invalidateVectorCache();
   })().catch(() => {
     /* best-effort: no provider or offline — search falls back to keyword */
@@ -65,6 +75,7 @@ export function reembedContactBackground(gId: string): void {
 export async function embedAllContacts(): Promise<{ embedded: number; model: string; tookMs: number }> {
   const t0 = Date.now();
   const provider = await getProvider();
+  const model = effectiveEmbedModel(provider);
   const { contacts } = listContacts({ limit: 100000, offset: 0 });
   const notes = db.prepare('SELECT g_id, body FROM notes').all() as { g_id: string; body: string }[];
   const notesBy = new Map<string, string[]>();
@@ -80,36 +91,51 @@ export async function embedAllContacts(): Promise<{ embedded: number; model: str
     const slice = contacts.slice(i, i + BATCH);
     const vectors = await provider.embed(
       slice.map((c) => contactText(c, notesBy.get(c.g_id) ?? [])),
+      model,
     );
     const tx = db.transaction(() => {
       for (let k = 0; k < slice.length; k++) {
-        upsertEmbedding('contact', slice[k].g_id, provider.embedModel, vectors[k]);
+        upsertEmbedding('contact', slice[k].g_id, model, vectors[k]);
         embedded++;
       }
     });
     tx();
   }
-  db.prepare("DELETE FROM embeddings WHERE entity = 'contact' AND model != ?").run(provider.embedModel);
+  db.prepare("DELETE FROM embeddings WHERE entity = 'contact' AND model != ?").run(model);
   invalidateVectorCache();
-  return { embedded, model: provider.embedModel, tookMs: Date.now() - t0 };
+  return { embedded, model, tookMs: Date.now() - t0 };
 }
 
 // ── In-memory vector cache for fast cosine search ──────────────────────────
-let cache: { model: string; ids: string[]; vectors: Float32Array[] } | null = null;
+// Keyed per user + model so one user's vectors never leak into another's search.
+interface VectorCacheEntry {
+  model: string;
+  ids: string[];
+  vectors: Float32Array[];
+}
+const cache = new Map<string, VectorCacheEntry>();
+
+function cacheKey(model: string): string {
+  return `${currentUserEmail() ?? ''}::${model}`;
+}
+
 export function invalidateVectorCache(): void {
-  cache = null;
+  cache.clear();
 }
 
 export function getVectorCache(model: string): { ids: string[]; vectors: Float32Array[] } | null {
-  if (cache && cache.model === model) return cache;
+  const key = cacheKey(model);
+  const hit = cache.get(key);
+  if (hit && hit.model === model) return hit;
   const rows = db
     .prepare("SELECT entity_id, vector FROM embeddings WHERE entity = 'contact' AND model = ?")
     .all(model) as { entity_id: string; vector: Buffer }[];
   if (!rows.length) return null;
-  cache = {
+  const entry: VectorCacheEntry = {
     model,
     ids: rows.map((r) => r.entity_id),
     vectors: rows.map((r) => fromBuf(r.vector)),
   };
-  return cache;
+  cache.set(key, entry);
+  return entry;
 }

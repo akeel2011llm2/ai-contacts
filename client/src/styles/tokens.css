@@ -1,0 +1,95 @@
+/* ==========================================================================
+   Paper UI Kit: design tokens
+   Change these values to rebrand any app. Components only read variables.
+   ========================================================================== */
+
+:root {
+  /* Surfaces: warm paper, layered from back to front */
+  --paper:        #f3ece2;   /* app background */
+  --paper-2:      #f6efe6;   /* rail cards */
+  --sheet:        #f9f3eb;   /* main working sheet */
+  --card:         #f8f1e8;   /* default card */
+  --card-2:       #faf5ee;   /* stage / inner surface */
+  --field:        #fbf7f1;   /* inputs, ghost buttons */
+
+  /* Lines */
+  --line-soft:    #e6ded2;
+  --line:         #dcd2c4;
+  --line-strong:  #c4b9aa;
+
+  /* Ink (text) */
+  --ink:          #1c1a17;
+  --ink-2:        #34302a;
+  --muted:        #6e675e;
+  --muted-2:      #8c857b;
+
+  /* Accent: the "pop" colour on active / primary elements.
+     Swap these three lines per app to give each product its own identity. */
+  --accent:       #cfe3b2;
+  --accent-2:     #b2d491;
+  --accent-ink:   #24521c;
+
+  /* Pastel tints for tags, tiles, callouts */
+  --sand:         #f6e6c9;
+  --violet:       #e7ddf5;
+  --mint:         #dff0de;
+  --peach:        #fcdcbd;
+  --sky:          #d6e5f6;
+  --tip-bg:       #e8efd9;  --tip-line:     #c9d6b3;
+  --info-bg:      #ebe3f1;  --info-line:    #d5c8e2;
+  --warn-bg:      #fbebe7;  --warn-line:    #ebbcb3;  --warn-ink: #8f2a22;
+  --highlight:    #fbe5bd;
+
+  /* Status */
+  --good:         #4caf50;
+  --warn:         #e8a33a;
+  --bad:          #e5534b;
+
+  /* Shape */
+  --radius-sm:    8px;
+  --radius:       12px;
+  --radius-lg:    14px;
+
+  /* Depth: hard offset "pop" shadow + soft card shadow */
+  --drop:         var(--ink);
+  --drop-2:       var(--ink-2);
+  --pop-shadow:   1.5px 2.5px 0 var(--drop);
+  --card-shadow:  inset 0 1px 0 rgb(255 255 255 / .65),
+                  0 1px 0 rgb(80 60 35 / .06),
+                  0 10px 22px -16px rgb(80 60 35 / .35);
+  --sheet-shadow: inset 0 1px 0 rgb(255 255 255 / .8),
+                  0 1px 0 rgb(80 60 35 / .05),
+                  0 18px 40px -30px rgb(80 60 35 / .45);
+
+  /* Type */
+  --font:    "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-ar: "IBM Plex Sans Arabic", "Noto Sans Arabic", Tahoma, sans-serif;
+  --fs-xs: 10px; --fs-sm: 11.5px; --fs: 13px; --fs-md: 14px; --fs-lg: 19px; --fs-xl: 30px;
+
+  /* Layout */
+  --topbar-h:  54px;
+  --sidebar-w: 280px;
+  --rail-w:    360px;
+
+  /* Motion */
+  --ease-out: cubic-bezier(.2, .7, .2, 1);
+
+  color-scheme: light;
+}
+
+/* Dark theme: same names, new values. Toggle with <html data-theme="dark"> */
+:root[data-theme="dark"] {
+  --paper:   #211e1a;  --paper-2: #25211c;  --sheet:  #28241f;
+  --card:    #26231e;  --card-2:  #2a2621;  --field:  #2e2a24;
+  --line-soft: #29251f; --line: #342f28;    --line-strong: #4f473d;
+  --ink:     #efe6d6;  --ink-2:   #ddd3c2;  --muted:  #a3998b;  --muted-2: #8d7f6c;
+  --accent:  #3f4c2b;  --accent-2:#2e3b22;  --accent-ink: #cfe3b2;
+  --sand:    #4a3f2c;  --violet:  #493563;  --mint:   #2f4430;  --peach: #4d3624;  --sky: #2a3a4d;
+  --tip-bg:  #2f3825;  --tip-line:#3b422e;  --info-bg:#382d42;  --info-line:#4a3d57;
+  --warn-bg: #3d2522;  --warn-line:#5a332d; --warn-ink:#f2a097;
+  --highlight: #4d4026;
+  --drop:    #0d0c0a;  --drop-2:  #0d0c0a;
+  --card-shadow:  inset 0 1px 0 rgb(255 255 255 / .04), 0 10px 22px -16px rgb(0 0 0 / .7);
+  --sheet-shadow: inset 0 1px 0 rgb(255 255 255 / .05), 0 18px 40px -30px rgb(0 0 0 / .8);
+  color-scheme: dark;
+}

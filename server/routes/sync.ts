@@ -2,7 +2,8 @@ import type { FastifyInstance } from 'fastify';
 import { listAllContacts, fetchMyEmail } from '../google/peopleApi.js';
 import { countContacts, pruneMissing } from '../db/contacts.js';
 import { embedAllContacts } from '../ai/embed.js';
-import { db, getSetting, setSetting, nowIso } from '../db/db.js';
+import { db, getSetting, setSetting, nowIso, runWithUser } from '../db/db.js';
+import { resolveRequestEmail } from '../userContext.js';
 
 export default function syncRoutes(app: FastifyInstance) {
   app.get('/sync/status', async () => {
@@ -65,7 +66,9 @@ export default function syncRoutes(app: FastifyInstance) {
     setSetting('last_sync_at', nowIso());
 
     // Re-embed in the background so AI search stays fresh (non-fatal).
-    void embedAllContacts().catch(() => {});
+    // Bind the request's user explicitly so concurrent syncs never mix data.
+    const email = resolveRequestEmail(_req.headers as Record<string, unknown>);
+    if (email) void runWithUser(email, () => embedAllContacts()).catch(() => {});
 
     return {
       ok: true,

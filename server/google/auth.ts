@@ -3,20 +3,15 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync, unlinkSync } from '
 
 type Credentials = NonNullable<OAuth2Client['credentials']>;
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { getSetting, setSetting } from '../db/db.js';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const DATA_DIR = process.env.DATA_DIR || path.resolve(here, '../../data');
-mkdirSync(DATA_DIR, { recursive: true });
-const TOKEN_PATH = path.join(DATA_DIR, 'google-token.json');
+import { currentUserEmail, getSetting, setSetting, userDataDir } from '../db/db.js';
 
 const SCOPES = [
   'https://www.googleapis.com/auth/contacts.readonly',
   'https://www.googleapis.com/auth/contacts',
 ];
 
-let client: OAuth2Client | null = null;
+// One OAuth client per app user; each user's token lives in their own data dir.
+const clients = new Map<string, OAuth2Client>();
 
 function clientId(): string {
   const id = process.env.GOOGLE_CLIENT_ID;
@@ -34,21 +29,36 @@ function redirectUri(): string {
   return process.env.GOOGLE_REDIRECT_URI ?? 'http://localhost:8787/api/auth/callback';
 }
 
+function requireEmail(): string {
+  const email = currentUserEmail();
+  if (!email) throw new Error('No user context for Google auth');
+  return email;
+}
+
+function tokenPath(): string {
+  const dir = userDataDir(requireEmail());
+  mkdirSync(dir, { recursive: true });
+  return path.join(dir, 'google-token.json');
+}
+
 function getClient(): OAuth2Client {
-  if (!client) {
-    client = new OAuth2Client({
-      clientId: clientId(),
-      clientSecret: clientSecret(),
-      redirectUri: redirectUri(),
-    });
-    if (existsSync(TOKEN_PATH)) {
-      try {
-        client.setCredentials(JSON.parse(readFileSync(TOKEN_PATH, 'utf8')));
-      } catch {
-        // corrupt token file — start fresh
-      }
+  const email = requireEmail();
+  const existing = clients.get(email);
+  if (existing) return existing;
+  const client = new OAuth2Client({
+    clientId: clientId(),
+    clientSecret: clientSecret(),
+    redirectUri: redirectUri(),
+  });
+  const tp = tokenPath();
+  if (existsSync(tp)) {
+    try {
+      client.setCredentials(JSON.parse(readFileSync(tp, 'utf8')));
+    } catch {
+      // corrupt token file — start fresh
     }
   }
+  clients.set(email, client);
   return client;
 }
 
@@ -75,7 +85,7 @@ export async function exchangeCode(code: string): Promise<void> {
 }
 
 function persistToken(creds: Credentials): void {
-  writeFileSync(TOKEN_PATH, JSON.stringify(creds, null, 2), 'utf8');
+  writeFileSync(tokenPath(), JSON.stringify(creds, null, 2), 'utf8');
 }
 
 export function isConnected(): boolean {
@@ -100,9 +110,11 @@ export async function getAuthedClient(): Promise<OAuth2Client> {
 }
 
 export function disconnect(): void {
-  client = null;
-  if (existsSync(TOKEN_PATH)) {
-    try { unlinkSync(TOKEN_PATH); } catch { /* ignore */ }
+  const email = currentUserEmail();
+  if (email) clients.delete(email);
+  const tp = tokenPath();
+  if (existsSync(tp)) {
+    try { unlinkSync(tp); } catch { /* ignore */ }
   }
   setSetting('google_email', '');
 }

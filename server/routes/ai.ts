@@ -1,26 +1,20 @@
 import type { FastifyInstance } from 'fastify';
-import { getProvider, allProviders } from '../ai/provider.js';
-import { embeddingCount, embedAllContacts } from '../ai/embed.js';
+import { aiStatus, applySettings } from '../ai/settings.js';
+import { embedAllContacts } from '../ai/embed.js';
 import { hybridSearch, askContacts } from '../ai/search.js';
-import { countContacts } from '../db/contacts.js';
 
 export default function aiRoutes(app: FastifyInstance) {
   app.get('/ai/status', async () => {
-    let active: { id: string; label: string; chatModel: string; embedModel: string } | null = null;
-    let error: string | null = null;
+    return aiStatus();
+  });
+
+  app.post('/ai/settings', async (req, reply) => {
+    const body = (req.body ?? {}) as { provider?: string; chatModel?: string; embedModel?: string };
     try {
-      const p = await getProvider();
-      active = { id: p.id, label: p.label, chatModel: p.chatModel, embedModel: p.embedModel };
+      return await applySettings(body);
     } catch (e) {
-      error = (e as Error).message;
+      return reply.code(400).send({ error: (e as Error).message });
     }
-    return {
-      active,
-      error,
-      providers: allProviders().map((p) => ({ id: p.id, label: p.label, chatModel: p.chatModel, embedModel: p.embedModel })),
-      embedded: embeddingCount(),
-      totalContacts: countContacts(),
-    };
   });
 
   app.post('/ai/embed', async (_req, reply) => {
@@ -36,7 +30,7 @@ export default function aiRoutes(app: FastifyInstance) {
     const q = (req.body as { q?: string })?.q?.trim();
     if (!q) return reply.code(400).send({ error: 'q is required' });
     try {
-      const contacts = await hybridSearch(q, 20);
+      const contacts = await hybridSearch(q, 200);
       return { q, contacts };
     } catch (e) {
       return reply.code(502).send({ error: (e as Error).message });

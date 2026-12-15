@@ -1,32 +1,45 @@
 import { useEffect, useState } from 'react';
-import { api, type AiSearchHit } from '../lib/api';
+import { api, type AiSearchHit, type AiStatusPayload, type AiUnderstood } from '../lib/api';
+import { toast } from '../lib/ui';
 import { Avatar } from './Avatar';
+import { Icon } from './Icon';
 
 interface Props {
   onOpenContact: (gId: string) => void;
   selectedId: string | null;
+  status: AiStatusPayload | null;
+  onRefreshStatus: () => Promise<void> | void;
+  onSetStatus: (status: AiStatusPayload) => void;
 }
 
-interface Status {
-  active: { id: string; label: string; chatModel: string; embedModel: string } | null;
-  error: string | null;
-  embedded: number;
-  totalContacts: number;
+interface Settings {
+  provider: string;
+  chatModel: string;
+  embedModel: string;
 }
 
-export function AiPanel({ onOpenContact, selectedId }: Props) {
-  const [status, setStatus] = useState<Status | null>(null);
+export function AiPanel({ onOpenContact, selectedId, status, onRefreshStatus, onSetStatus }: Props) {
   const [prompt, setPrompt] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hits, setHits] = useState<AiSearchHit[] | null>(null);
   const [answer, setAnswer] = useState<string | null>(null);
+  const [understood, setUnderstood] = useState<AiUnderstood | null>(null);
   const [embedding, setEmbedding] = useState(false);
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
-  const refreshStatus = () => api.aiStatus().then(setStatus).catch(() => {});
   useEffect(() => {
-    refreshStatus();
-  }, []);
+    if (!status) return;
+    const resolvedId = status.active?.id ?? status.selectedProvider ?? status.providers[0]?.id ?? '';
+    const info = status.providers.find((p) => p.id === resolvedId);
+    setSettings({
+      provider: status.selectedProvider,
+      chatModel: info?.chatModel ?? '',
+      embedModel: info?.embedModel ?? '',
+    });
+  }, [status]);
 
   const needEmbed = status ? status.embedded < status.totalContacts : false;
 
@@ -35,7 +48,7 @@ export function AiPanel({ onOpenContact, selectedId }: Props) {
     setError(null);
     try {
       await api.aiEmbed();
-      refreshStatus();
+      await onRefreshStatus();
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -49,6 +62,7 @@ export function AiPanel({ onOpenContact, selectedId }: Props) {
     setError(null);
     setHits(null);
     setAnswer(null);
+    setUnderstood(null);
     try {
       if (mode === 'search') {
         const res = await api.aiSearch(prompt.trim());
@@ -57,6 +71,7 @@ export function AiPanel({ onOpenContact, selectedId }: Props) {
         const res = await api.aiAsk(prompt.trim());
         setAnswer(res.answer);
         setHits(res.contacts);
+        setUnderstood(res.understood ?? null);
       }
     } catch (e) {
       setError((e as Error).message);
@@ -65,111 +80,256 @@ export function AiPanel({ onOpenContact, selectedId }: Props) {
     }
   };
 
+  const exportResults = async () => {
+    if (!hits || hits.length === 0) return;
+    setExporting(true);
+    setError(null);
+    try {
+      await api.exportContactsXlsx({
+        ids: hits.map((h) => h.g_id),
+        query: prompt.trim() || undefined,
+      });
+      toast(`${hits.length} result${hits.length === 1 ? '' : 's'} exported to Excel`);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const selectedInfo = settings && status ? status.providers.find((p) => p.id === settings.provider) ?? null : null;
+  const chatOptions = selectedInfo?.chatModels ?? [];
+  const embedOptions = selectedInfo?.embedModels ?? [];
+  const chatValue = settings && chatOptions.includes(settings.chatModel) ? settings.chatModel : chatOptions[0] ?? '';
+  const embedValue = settings && embedOptions.includes(settings.embedModel) ? settings.embedModel : embedOptions[0] ?? '';
+
+  const save = async () => {
+    if (!settings) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await api.aiSettings(settings.provider, chatValue || undefined, embedValue || undefined);
+      onSetStatus(res);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
-    <div className="flex flex-1 flex-col overflow-y-auto p-3">
-      {/* status */}
-      <div className="mb-3 rounded-lg border border-stone-200 bg-stone-50 px-3 py-2 text-xs">
-        {status?.active ? (
-          <>
-            <p className="font-medium text-stone-700">
-              🧠 {status.active.label}
-              <span className="ml-2 text-stone-400">
-                {status.active.chatModel} · {status.active.embedModel}
-              </span>
-            </p>
-            <p className="mt-1 text-stone-500">
-              {status.embedded} / {status.totalContacts} contacts embedded
-            </p>
-            {needEmbed && (
+    <>
+      <div className="page-head is-fresh">
+        <h1 className="page-title">Ask AI</h1>
+        <p className="page-sub">Ask in plain language — the AI searches names, notes and details across your own contacts.</p>
+      </div>
+
+      <div className="sheet-stack">
+        <section className="card ai-status-card">
+          {status?.active ? (
+            <div className="ai-status-row">
+              <div className="ai-model">
+                <strong>{status.active.label}</strong>
+                <div title={`${status.active.chatModel} · ${status.active.embedModel}`}>
+                  {status.active.chatModel} · {status.active.embedModel}
+                </div>
+              </div>
               <button
-                onClick={doEmbed}
+                type="button"
+                onClick={() => void doEmbed()}
                 disabled={embedding}
-                className="mt-2 rounded-md bg-indigo-600 px-3 py-1 text-xs font-medium text-white transition hover:bg-indigo-700 disabled:opacity-50"
+                className={needEmbed ? 'btn-pop btn-sm' : 'btn-ghost btn-sm'}
+                title="Re-index all contacts with the current embedding model"
               >
-                {embedding ? 'Embedding…' : 'Embed all contacts'}
+                <Icon name="refresh" /> {embedding ? 'Embedding…' : needEmbed ? 'Embed contacts' : 'Re-index'}
               </button>
+            </div>
+          ) : (
+            <p style={{ fontSize: 12, color: 'var(--warn-ink)' }}>{status?.error ?? 'Loading AI status…'}</p>
+          )}
+          {needEmbed && status?.active && (
+            <p className="ai-hint">
+              {status.totalContacts === 0
+                ? 'Sync your contacts first, then build the AI index.'
+                : `${status.totalContacts - status.embedded} contact${status.totalContacts - status.embedded === 1 ? '' : 's'} still need indexing before AI answers are available.`}
+            </p>
+          )}
+        </section>
+
+        <section className="card ai-prompt-card">
+          <label className="eyebrow" htmlFor="ai-prompt">What do you want to know?</label>
+          <textarea
+            id="ai-prompt"
+            value={prompt}
+            onChange={(e) => setPrompt(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void run('ask');
+            }}
+            rows={3}
+            style={{ marginTop: 8 }}
+            placeholder={needEmbed ? 'Embed contacts first, then ask…' : 'e.g. “who do I call about my car insurance?”'}
+            className="field"
+          />
+          <div className="ai-actions">
+            <button
+              type="button"
+              onClick={() => void run('search')}
+              disabled={busy || needEmbed || !prompt.trim()}
+              className="btn-ghost"
+            >
+              <Icon name="search" /> {busy ? 'Working…' : 'AI Search'}
+            </button>
+            <button
+              type="button"
+              onClick={() => void run('ask')}
+              disabled={busy || needEmbed || !prompt.trim()}
+              className="btn-pop"
+            >
+              <Icon name="spark" /> {busy ? 'Thinking…' : 'Ask AI'}
+            </button>
+          </div>
+          <p className="ai-hint">Ctrl+Enter asks AI. Search finds contacts; Ask AI writes a short answer with sources.</p>
+
+          {error && (
+            <div className="callout callout--warn" style={{ marginTop: 10, marginBottom: 0 }}>
+              <span className="callout__icon"><Icon name="alert" /></span>
+              <div><div className="callout__title">Error</div><p>{error}</p></div>
+            </div>
+          )}
+
+          {understood && (
+            <div className="callout callout--info ai-understood" style={{ marginBottom: 0 }}>
+              <span className="callout__icon"><Icon name="info" /></span>
+              <div>
+                <div className="callout__title">Understood as</div>
+                <div className="ai-understood">
+                  {understood.filters.map((f) => `${f.type} “${f.value}”`).join(', ')}
+                  {understood.searchTerms.length > 0
+                    ? `${understood.filters.length ? ' · ' : ''}terms “${understood.searchTerms.join(' ')}”`
+                    : ''}
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {answer && (
+          <section className="card answer-card">
+            <span className="eyebrow answer-card__label"><Icon name="spark" /> Answer</span>
+            <p className="answer-text">{answer}</p>
+          </section>
+        )}
+
+        {hits && (
+          <section className="card card-pad">
+            <div className="section-head">
+              <h2 className="section-title">Matches</h2>
+              <div className="gap-row">
+                <span className="tag tag--sand tag--sm">
+                  {hits.length} result{hits.length === 1 ? '' : 's'}
+                </span>
+                {hits.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn-ghost btn-sm"
+                    onClick={() => void exportResults()}
+                    disabled={exporting}
+                    title="Download these results as an Excel workbook"
+                  >
+                    <Icon name="table" /> {exporting ? 'Exporting…' : 'Excel'}
+                  </button>
+                )}
+              </div>
+            </div>
+            {hits.length === 0 ? (
+              <p style={{ marginTop: 8, fontSize: 12, color: 'var(--muted)' }}>No matches found.</p>
+            ) : (
+              <div className="match-list">
+                {hits.map((h) => (
+                  <button
+                    key={h.g_id}
+                    type="button"
+                    onClick={() => onOpenContact(h.g_id)}
+                    className={`contact-item match-item ${selectedId === h.g_id ? 'is-active' : ''}`}
+                  >
+                    <Avatar name={h.name} photo={h.photo_url} size={30} active={selectedId === h.g_id} />
+                    <span className="contact-item__body">
+                      <span className="contact-item__name" style={{ display: 'block' }}>{h.name ?? '(no name)'}</span>
+                      <span className="contact-item__sub" style={{ display: 'block' }}>
+                        {h.phones.map((p) => p.value).join(' · ') || h.emails.map((e) => e.value).join(' · ') || '—'}
+                      </span>
+                    </span>
+                    <span className={`tag tag--sm ${selectedId === h.g_id ? 'tag--sand' : 'tag--sky'}`}>{h.via}</span>
+                  </button>
+                ))}
+              </div>
             )}
-          </>
-        ) : (
-          <p className="text-amber-700">
-            {status?.error ?? 'Loading…'}
-          </p>
+          </section>
+        )}
+
+        {status && settings && (
+          <details className="card ai-settings">
+            <summary>
+              <Icon name="chev" /> AI settings
+              <span className="spacer" />
+              <span style={{ fontSize: 10.5, fontWeight: 400, color: 'var(--muted)' }}>provider &amp; models</span>
+            </summary>
+            <div className="ai-settings__body">
+              <label className="setting-row">
+                <span>Provider</span>
+                <select
+                  value={settings.provider}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    const info = status.providers.find((p) => p.id === id);
+                    setSettings((s) =>
+                      s ? { ...s, provider: id, chatModel: info?.chatModel ?? '', embedModel: info?.embedModel ?? '' } : s,
+                    );
+                  }}
+                  className="field field--sm"
+                >
+                  <option value="auto">Auto (first available)</option>
+                  {status.providers.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.label}
+                      {p.available ? '' : ' — offline'}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="setting-row">
+                <span>Chat model</span>
+                <select
+                  value={chatValue}
+                  onChange={(e) => setSettings((s) => (s ? { ...s, chatModel: e.target.value } : s))}
+                  className="field field--sm"
+                >
+                  {chatOptions.map((m) => (
+                    <option key={m} value={m}>{m}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="setting-row">
+                <span>Embed model</span>
+                <select
+                  value={embedValue}
+                  onChange={(e) => setSettings((s) => (s ? { ...s, embedModel: e.target.value } : s))}
+                  className="field field--sm"
+                >
+                  {embedOptions.map((m) => (
+                    <option key={m} value={m}>{m}</option>
+                  ))}
+                </select>
+              </label>
+              <div>
+                <button type="button" onClick={() => void save()} disabled={saving} className="btn-pop btn-sm">
+                  {saving ? 'Saving…' : 'Save settings'}
+                </button>
+              </div>
+            </div>
+          </details>
         )}
       </div>
-
-      {/* prompt */}
-      <div className="flex gap-2">
-        <textarea
-          value={prompt}
-          onChange={(e) => setPrompt(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void run('ask');
-          }}
-          rows={2}
-          placeholder={
-            needEmbed
-              ? 'Embed contacts first, then ask…'
-              : 'e.g. “who do I call about my car insurance?”'
-          }
-          className="flex-1 resize-none rounded-lg border border-stone-300 bg-stone-50 px-3 py-2 text-sm outline-none transition focus:border-indigo-400 focus:bg-white focus:ring-2 focus:ring-indigo-100"
-        />
-      </div>
-      <div className="mt-2 flex gap-2">
-        <button
-          onClick={() => run('search')}
-          disabled={busy || needEmbed}
-          className="flex-1 rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm font-medium text-stone-700 transition hover:bg-stone-50 disabled:opacity-40"
-        >
-          🔎 AI Search
-        </button>
-        <button
-          onClick={() => run('ask')}
-          disabled={busy || needEmbed}
-          className="flex-1 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white transition hover:bg-indigo-700 disabled:opacity-40"
-        >
-          💬 Ask AI
-        </button>
-      </div>
-
-      {error && (
-        <p className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p>
-      )}
-
-      {answer && (
-        <div className="mt-4 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2">
-          <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-indigo-500">Answer</p>
-          <p className="whitespace-pre-wrap text-sm text-stone-800">{answer}</p>
-        </div>
-      )}
-
-      {hits && (
-        <div className="mt-4">
-          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-stone-400">
-            {hits.length} match{hits.length === 1 ? '' : 'es'}
-          </p>
-          <div className="flex flex-col gap-1">
-            {hits.map((h) => (
-              <button
-                key={h.g_id}
-                onClick={() => onOpenContact(h.g_id)}
-                className={`flex items-center gap-3 rounded-lg px-3 py-2 text-left transition hover:bg-indigo-50 ${
-                  selectedId === h.g_id ? 'bg-indigo-50' : ''
-                }`}
-              >
-                <Avatar name={h.name} photo={h.photo_url} size={32} />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium text-stone-800">{h.name ?? '(no name)'}</p>
-                  <p className="truncate text-xs text-stone-500">
-                    {h.phones.map((p) => p.value).join(' · ') || h.emails.map((e) => e.value).join(' · ') || '—'}
-                  </p>
-                </div>
-                <span className="shrink-0 text-[10px] uppercase tracking-wide text-stone-400">{h.via}</span>
-              </button>
-            ))}
-            {hits.length === 0 && <p className="text-sm text-stone-400">No matches found.</p>}
-          </div>
-        </div>
-      )}
-    </div>
+    </>
   );
 }

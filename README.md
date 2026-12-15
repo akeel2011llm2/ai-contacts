@@ -75,11 +75,14 @@ NODE_ENV=production npm start
 
 ## AI providers
 
-`AI_PROVIDER=auto` (default) picks the first working provider: **Ollama** (local,
-needs `ollama pull llama3.2 nomic-embed-text`) → **Gemini** → **OpenAI**. Per-provider
-model overrides: `AI_CHAT_MODEL` / `AI_EMBED_MODEL` (Ollama),
-`GEMINI_CHAT_MODEL` / `GEMINI_EMBED_MODEL`, `OPENAI_CHAT_MODEL` / `OPENAI_EMBED_MODEL` —
-see `.env.example`.
+`AI_PROVIDER=auto` (default) picks the first working provider: **Magnitude**
+(local chat via `http://127.0.0.1:10100/inference/v1`, model =
+`MAGNITUDE_CHAT_MODEL`) → **Ollama** (local, needs `ollama pull llama3.2
+nomic-embed-text`) → **Gemini** → **OpenAI**. Magnitude has no embeddings
+endpoint, so its embeddings come from Ollama's `nomic-embed-text`. Per-provider
+model overrides: `MAGNITUDE_CHAT_MODEL`, `AI_CHAT_MODEL` / `AI_EMBED_MODEL`
+(Ollama), `GEMINI_CHAT_MODEL` / `GEMINI_EMBED_MODEL`, `OPENAI_CHAT_MODEL` /
+`OPENAI_EMBED_MODEL` — see `.env.example`.
 
 ## Roadmap
 

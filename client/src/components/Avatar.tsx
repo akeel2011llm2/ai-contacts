@@ -1,3 +1,5 @@
+import { initials } from '../lib/ui';
+
 interface Props {
   name: string | null;
   photo: string | null;
@@ -5,33 +7,23 @@ interface Props {
   active?: boolean;
 }
 
-export function Avatar({ name, photo, size = 36, active = false }: Props) {
-  const initials = (name ?? '?')
-    .split(/\s+/)
-    .map((w) => w[0])
-    .filter(Boolean)
-    .slice(0, 2)
-    .join('')
-    .toUpperCase();
+const TONES = ['avatar--accent', 'avatar--violet', 'avatar--sky'];
 
+function toneFor(name: string | null): string {
+  const s = name ?? '';
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return TONES[h % TONES.length];
+}
+
+export function Avatar({ name, photo, size = 36, active = false }: Props) {
+  const style = { width: size, height: size, fontSize: Math.max(9, Math.round(size * 0.33)) };
   if (photo) {
-    return (
-      <img
-        src={photo}
-        alt=""
-        style={{ width: size, height: size }}
-        className={`shrink-0 rounded-full object-cover ring-2 ${active ? 'ring-indigo-300' : 'ring-transparent'}`}
-      />
-    );
+    return <span className="avatar" style={style}><img src={photo} alt="" loading="lazy" referrerPolicy="no-referrer" /></span>;
   }
   return (
-    <div
-      style={{ width: size, height: size }}
-      className={`flex shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
-        active ? 'bg-indigo-600 text-white' : 'bg-stone-200 text-stone-600'
-      }`}
-    >
-      {initials}
-    </div>
+    <span className={`avatar ${active ? 'avatar--accent' : toneFor(name)}`} style={style} aria-hidden="true">
+      {initials(name)}
+    </span>
   );
 }
