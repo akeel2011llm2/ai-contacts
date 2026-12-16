@@ -37,7 +37,7 @@ async function getAccessToken(): Promise<string> {
 }
 
 async function request<T>(
-  method: 'GET' | 'PATCH' | 'POST',
+  method: 'GET' | 'PATCH' | 'POST' | 'DELETE',
   url: string,
   params?: Record<string, string>,
   body?: unknown,
@@ -125,6 +125,20 @@ export async function fetchMyEmail(): Promise<string | null> {
     personFields: 'emailAddresses',
   });
   return data.emailAddresses?.[0]?.value ?? data.email ?? null;
+}
+
+/**
+ * Permanently delete a contact from Google Contacts.
+ * A 404 means it is already gone, which is fine for our purposes.
+ */
+export async function deleteGoogleContact(gId: string): Promise<void> {
+  try {
+    await request('DELETE', `${BASE}/people/${encodeURIComponent(gId)}:deleteContact`);
+  } catch (e) {
+    const msg = (e as Error).message.toLowerCase();
+    if (msg.includes('404') || msg.includes('not found')) return;
+    throw e;
+  }
 }
 
 /**

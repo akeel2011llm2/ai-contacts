@@ -1,12 +1,14 @@
 # AI Contacts
 
 Local-first web app for your Google mobile contacts: sync them, search them, and
-attach searchable notes. Includes local AI search (semantic + conversational),
-reverse number lookup, duplicate detection, and vCard export.
+attach searchable notes. Includes AI answers over your own contacts, reverse
+number lookup, duplicate detection, guarded deletion, Excel/vCard export, and an
+installable PWA UI.
 
-- **Server** — Node 20+ / Fastify / TypeScript / SQLite (local-first, one file)
-- **Client** — React + Vite + Tailwind
+- **Server** — Node 20+ / Fastify / TypeScript / SQLite (per-user DB)
+- **Client** — React + Vite + Paper UI Kit (hand-written CSS)
 - **Google** — People/Contacts API via OAuth 2.0 (PKCE)
+- **AI** — Cloudflare Workers AI (default), Ollama, Magnitude, Gemini or OpenAI
 
 ## Quick start (dev)
 
@@ -47,10 +49,14 @@ NODE_ENV=production npm start
 
 ## Data & privacy
 
-- Everything lives in `data/contacts.sqlite` (contacts, notes, embeddings) and
-  `data/google-token.json` (your OAuth token). Nothing is uploaded anywhere.
-- Notes are stored locally. The optional **"Push to Google"** action writes
+- Each approved user gets a private SQLite DB and Google token. The owner uses
+  `data/contacts.sqlite`; everyone else gets `data/users/<hash>/contacts.sqlite`.
+  The shared approval registry lives in `data/app.sqlite`.
+- Notes are stored privately. The optional **"Push to Google"** action writes
   your notes into Google's native biography field for that contact.
+- Deleting a contact removes it locally and, when Google is connected, also
+  removes it from Google Contacts so the next sync cannot bring it back.
+  Deletes always require typing `DELETE` in the confirmation dialog.
 - Delete `data/` to start completely fresh.
 
 ## API surface
@@ -66,6 +72,9 @@ NODE_ENV=production npm start
 | GET | `/api/contacts?q=&limit=&offset=` | list + search |
 | GET | `/api/contacts/lookup?number=` | reverse number lookup (partial/formatted numbers OK) |
 | GET | `/api/contacts/vcard?ids=` | export all (or subset) as vCard |
+| POST | `/api/contacts/xlsx` | export all, or `{ids}` (Ask AI results), as Excel |
+| DELETE | `/api/contacts/:gId` | delete one contact (also in Google) |
+| POST | `/api/contacts/delete` | bulk delete `{ids: [...]}` (also in Google) |
 | GET | `/api/contacts/:gId` | contact + notes |
 | GET | `/api/contacts/:gId/vcard` | export one contact as vCard |
 | GET | `/api/duplicates` | groups sharing a phone number or email |
@@ -78,10 +87,13 @@ NODE_ENV=production npm start
 `AI_PROVIDER=auto` (default) picks the first working provider: **Magnitude**
 (local chat via `http://127.0.0.1:10100/inference/v1`, model =
 `MAGNITUDE_CHAT_MODEL`) → **Ollama** (local, needs `ollama pull llama3.2
-nomic-embed-text`) → **Gemini** → **OpenAI**. Magnitude has no embeddings
-endpoint, so its embeddings come from Ollama's `nomic-embed-text`. Per-provider
-model overrides: `MAGNITUDE_CHAT_MODEL`, `AI_CHAT_MODEL` / `AI_EMBED_MODEL`
-(Ollama), `GEMINI_CHAT_MODEL` / `GEMINI_EMBED_MODEL`, `OPENAI_CHAT_MODEL` /
+nomic-embed-text`) → **Cloudflare Workers AI** (cloud; the default for the
+hosted app: `@cf/meta/llama-3.3-70b-instruct-fp8-fast` + `@cf/baai/bge-m3`) →
+**Gemini** → **OpenAI**. Magnitude has no embeddings endpoint, so its embeddings
+come from Ollama's `nomic-embed-text`. Per-provider model overrides:
+`MAGNITUDE_CHAT_MODEL`, `AI_CHAT_MODEL` / `AI_EMBED_MODEL` (Ollama),
+`CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_API_TOKEN`,
+`GEMINI_CHAT_MODEL` / `GEMINI_EMBED_MODEL`, `OPENAI_CHAT_MODEL` /
 `OPENAI_EMBED_MODEL` — see `.env.example`.
 
 ## Roadmap

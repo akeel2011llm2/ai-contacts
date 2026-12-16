@@ -1,14 +1,26 @@
 import { useEffect, useState } from 'react';
 import { api, type DuplicatesResponse } from '../lib/api';
+import { contactLabel } from '../lib/ui';
 import { Avatar } from './Avatar';
 import { Icon } from './Icon';
 
 interface Props {
   onOpenContact: (gId: string) => void;
   selectedId: string | null;
+  selectionMode: boolean;
+  selectedIds: Set<string>;
+  onToggleSelectionMode: () => void;
+  onToggleSelect: (gId: string, name: string | null) => void;
 }
 
-export function Duplicates({ onOpenContact, selectedId }: Props) {
+export function Duplicates({
+  onOpenContact,
+  selectedId,
+  selectionMode,
+  selectedIds,
+  onToggleSelectionMode,
+  onToggleSelect,
+}: Props) {
   const [data, setData] = useState<DuplicatesResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -24,12 +36,22 @@ export function Duplicates({ onOpenContact, selectedId }: Props) {
   return (
     <>
       <div className="page-head is-fresh">
-        <h1 className="page-title">Duplicates</h1>
+        <div className="page-head__row">
+          <h1 className="page-title">Duplicates</h1>
+          {data && data.groups.length > 0 && (
+            <button type="button" className="btn-ghost btn-sm" onClick={onToggleSelectionMode}>
+              <Icon name={selectionMode ? 'x' : 'check'} /> {selectionMode ? 'Cancel' : 'Select'}
+            </button>
+          )}
+        </div>
         <p className="page-sub">
           {data
             ? `${data.groupCount} group${data.groupCount === 1 ? '' : 's'} · ${data.contactCount} contacts share a phone number or email.`
             : 'Scanning contacts for shared phone numbers and emails…'}
         </p>
+        {selectionMode && data && (
+          <p className="select-hint">Tap contacts to select them for deletion, then use the bar below.</p>
+        )}
       </div>
 
       <div className="sheet-stack">
@@ -68,17 +90,34 @@ export function Duplicates({ onOpenContact, selectedId }: Props) {
                   {g.members.map((m) => {
                     const shared = g.kind === 'phone' ? m.phones[0] : m.emails[0];
                     const active = m.contact.g_id === selectedId;
+                    const checked = selectedIds.has(m.contact.g_id);
+                    const label = contactLabel(m.contact);
                     return (
                       <button
                         key={m.contact.g_id}
                         type="button"
-                        onClick={() => onOpenContact(m.contact.g_id)}
-                        className={`contact-item ${active ? 'is-active' : ''}`}
+                        onClick={() =>
+                          selectionMode
+                            ? onToggleSelect(m.contact.g_id, label)
+                            : onOpenContact(m.contact.g_id)
+                        }
+                        className={`contact-item ${active && !selectionMode ? 'is-active' : ''} ${selectionMode ? 'is-selecting' : ''} ${checked ? 'is-checked' : ''}`}
+                        aria-pressed={selectionMode ? checked : active}
                       >
-                        <Avatar name={m.contact.name} photo={m.contact.photo_url} size={28} active={active} />
+                        {selectionMode && (
+                          <span className={`select-box ${checked ? 'is-checked' : ''}`} aria-hidden="true">
+                            {checked && <Icon name="check" />}
+                          </span>
+                        )}
+                        <Avatar
+                          name={label}
+                          photo={m.contact.photo_url}
+                          size={selectionMode ? 26 : 28}
+                          active={!selectionMode && active}
+                        />
                         <span className="contact-item__body">
                           <span className="contact-item__name" style={{ display: 'block' }}>
-                            {m.contact.name ?? '(unnamed)'}
+                            {label}
                           </span>
                         </span>
                         {shared && <span className="dup-shared">{shared}</span>}

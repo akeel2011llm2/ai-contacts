@@ -148,6 +148,15 @@ export const api = {
     request<LookupResult>(`/contacts/lookup?number=${encodeURIComponent(number)}`),
   duplicates: () => request<DuplicatesResponse>('/duplicates'),
   getContact: (gId: string) => request<ContactWithNotes>(`/contacts/${encodeURIComponent(gId)}`),
+  deleteContact: (gId: string) =>
+    request<{ ok: boolean; deleted: boolean; google: boolean }>(`/contacts/${encodeURIComponent(gId)}`, {
+      method: 'DELETE',
+    }),
+  deleteContacts: (ids: string[]) =>
+    request<{ ok: boolean; deleted: number; failed: { gId: string; error: string }[]; google: boolean }>(
+      '/contacts/delete',
+      { method: 'POST', body: JSON.stringify({ ids }) },
+    ),
 
   listNotes: (gId: string) => request<Note[]>(`/contacts/${encodeURIComponent(gId)}/notes`),
   createNote: (gId: string, body: string, tags: string[] = []) =>
@@ -175,8 +184,6 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({}),
     }),
-  aiSearch: (q: string) =>
-    request<{ q: string; contacts: AiSearchHit[] }>('/ai/search', { method: 'POST', body: JSON.stringify({ q }) }),
   aiAsk: (question: string) =>
     request<{ answer: string; contacts: AiSearchHit[]; understood?: AiUnderstood }>('/ai/ask', {
       method: 'POST',

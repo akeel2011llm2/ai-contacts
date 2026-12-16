@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { aiStatus, applySettings } from '../ai/settings.js';
 import { embedAllContacts } from '../ai/embed.js';
-import { hybridSearch, askContacts } from '../ai/search.js';
+import { askContacts } from '../ai/search.js';
 
 export default function aiRoutes(app: FastifyInstance) {
   app.get('/ai/status', async () => {
@@ -21,17 +21,6 @@ export default function aiRoutes(app: FastifyInstance) {
     try {
       const res = await embedAllContacts();
       return res;
-    } catch (e) {
-      return reply.code(502).send({ error: (e as Error).message });
-    }
-  });
-
-  app.post('/ai/search', async (req, reply) => {
-    const q = (req.body as { q?: string })?.q?.trim();
-    if (!q) return reply.code(400).send({ error: 'q is required' });
-    try {
-      const contacts = await hybridSearch(q, 200);
-      return { q, contacts };
     } catch (e) {
       return reply.code(502).send({ error: (e as Error).message });
     }

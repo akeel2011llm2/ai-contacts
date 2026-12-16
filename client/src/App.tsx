@@ -8,13 +8,14 @@ import {
   type LookupResult,
   type MePayload,
 } from './lib/api';
-import { toast, useLayoutMode, type Tab } from './lib/ui';
+import { contactLabel, toast, useLayoutMode, type Tab } from './lib/ui';
 import { TopBar } from './components/TopBar';
 import { ContactList } from './components/ContactList';
 import { ContactDetail } from './components/ContactDetail';
 import { Duplicates } from './components/Duplicates';
 import { AiPanel } from './components/AiPanel';
 import { AccountMenu } from './components/AccountMenu';
+import { DeleteConfirmModal, SelectionBar, type DeleteTarget } from './components/DeleteFlow';
 import {
   DeniedAccessScreen,
   PendingApprovalScreen,
@@ -48,6 +49,12 @@ export function App() {
   const [showAdmin, setShowAdmin] = useState(false);
   const [showAccount, setShowAccount] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selection, setSelection] = useState<Record<string, string | null>>({});
+  const [pendingDelete, setPendingDelete] = useState<DeleteTarget[] | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [duplicatesVersion, setDuplicatesVersion] = useState(0);
   const connectPoll = useRef<number | null>(null);
 
   const refreshMe = useCallback(async () => {
@@ -193,6 +200,10 @@ export function App() {
 
   const handleGoTab = (next: Tab) => {
     setTab(next);
+    if (selectionMode) {
+      setSelectionMode(false);
+      setSelection({});
+    }
     try {
       const url = new URL(window.location.href);
       if (next === 'contacts') url.searchParams.delete('tab');
@@ -206,6 +217,10 @@ export function App() {
 
   const handleQueryChange = (value: string) => {
     setQuery(value);
+    if (selectionMode) {
+      setSelectionMode(false);
+      setSelection({});
+    }
     if (tab !== 'contacts') setTab('contacts');
   };
 
@@ -223,6 +238,75 @@ export function App() {
   const deselect = () => {
     setSelected(null);
     scrollTop();
+  };
+
+  // ── Selection + deletion ───────────────────────────────────────────────────
+  const selectedIds = new Set(Object.keys(selection));
+
+  const startSelection = () => {
+    setSelection({});
+    setSelectionMode(true);
+  };
+
+  const cancelSelection = () => {
+    setSelectionMode(false);
+    setSelection({});
+  };
+
+  const toggleSelect = (gId: string, name: string | null) => {
+    setSelection((prev) => {
+      const next = { ...prev };
+      if (gId in next) delete next[gId];
+      else next[gId] = name;
+      return next;
+    });
+  };
+
+  const requestDelete = (targets: DeleteTarget[]) => {
+    if (targets.length === 0) return;
+    setDeleteError(null);
+    setPendingDelete(targets);
+  };
+
+  const confirmDelete = async () => {
+    if (!pendingDelete || pendingDelete.length === 0) return;
+    const ids = pendingDelete.map((t) => t.gId);
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      const res = await api.deleteContacts(ids);
+      if (res.deleted === 0 && res.failed.length === 0) {
+        setPendingDelete(null);
+        cancelSelection();
+        toast('Those contacts were already removed');
+        await Promise.all([loadContacts(query), refreshSyncStatus(), refreshAi()]);
+        return;
+      }
+      if (selected && ids.includes(selected.g_id)) setSelected(null);
+      if (res.deleted > 0) {
+        toast(
+          `Deleted ${res.deleted} contact${res.deleted === 1 ? '' : 's'}${
+            res.google ? ' from Google Contacts' : ''
+          }`,
+        );
+      }
+      if (res.failed.length > 0) {
+        const failedIds = new Set(res.failed.map((f) => f.gId));
+        setPendingDelete((prev) => (prev ? prev.filter((t) => failedIds.has(t.gId)) : null));
+        setDeleteError(
+          `${res.deleted} deleted, ${res.failed.length} could not be deleted: ${res.failed[0].error}`,
+        );
+      } else {
+        setPendingDelete(null);
+      }
+      cancelSelection();
+      await Promise.all([loadContacts(query), refreshSyncStatus(), refreshAi()]);
+      setDuplicatesVersion((v) => v + 1);
+    } catch (e) {
+      setDeleteError((e as Error).message);
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const notesChanged = () => {
@@ -420,9 +504,20 @@ export function App() {
     <aside className="sidebar" aria-label="Contacts list">
       <div className="sidebar__head">
         <span className="eyebrow">{showLookup ? 'Reverse lookup' : 'Contacts'}</span>
-        <span className="muted" style={{ fontSize: 11 }}>
-          {showLookup ? lookupLabel : `${total}`}
-        </span>
+        <div className="sidebar__head-actions">
+          <span className="muted" style={{ fontSize: 11 }}>
+            {showLookup ? lookupLabel : `${total}`}
+          </span>
+          {shownContacts.length > 0 && (
+            <button
+              type="button"
+              className="sidebar-select"
+              onClick={selectionMode ? cancelSelection : startSelection}
+            >
+              {selectionMode ? 'Cancel' : 'Select'}
+            </button>
+          )}
+        </div>
       </div>
       <div className="contact-scroll">
         <ContactList
@@ -430,6 +525,9 @@ export function App() {
           selectedId={selected?.g_id}
           onSelect={(gId) => void openContact(gId)}
           empty={showLookup ? lookupEmpty : listEmpty}
+          selectMode={selectionMode}
+          selectedIds={selectedIds}
+          onToggleSelect={toggleSelect}
         />
       </div>
     </aside>
@@ -439,10 +537,24 @@ export function App() {
   const mobileContacts = (
     <>
       <div className="page-head is-fresh">
-        <h1 className="page-title">Contacts</h1>
+        <div className="page-head__row">
+          <h1 className="page-title">Contacts</h1>
+          {shownContacts.length > 0 && (
+            <button
+              type="button"
+              className="btn-ghost btn-sm"
+              onClick={selectionMode ? cancelSelection : startSelection}
+            >
+              <Icon name={selectionMode ? 'x' : 'check'} /> {selectionMode ? 'Cancel' : 'Select'}
+            </button>
+          )}
+        </div>
         <p className="page-sub">
-          {total} contact{total === 1 ? '' : 's'}
-          {aiTotal > 0 ? ` · ${indexed ? 'AI index ready' : `${aiEmbedded}/${aiTotal} indexed`}` : ''}
+          {selectionMode
+            ? 'Tap contacts to select, then use the bar below to delete.'
+            : `${total} contact${total === 1 ? '' : 's'}${
+                aiTotal > 0 ? ` · ${indexed ? 'AI index ready' : `${aiEmbedded}/${aiTotal} indexed`}` : ''
+              }`}
         </p>
         {!connected && (
           <button
@@ -470,13 +582,16 @@ export function App() {
         </label>
       </div>
 
-      <section className="card contacts-list-card">
+      <section className={`card contacts-list-card ${selectionMode ? 'is-selecting' : ''}`}>
         {showLookup && <p className="contacts-count">{lookupLabel}</p>}
         <ContactList
           contacts={shownContacts}
           selectedId={selected?.g_id}
           onSelect={(gId) => void openContact(gId)}
           empty={showLookup ? lookupEmpty : listEmpty}
+          selectMode={selectionMode}
+          selectedIds={selectedIds}
+          onToggleSelect={toggleSelect}
         />
       </section>
     </>
@@ -496,7 +611,15 @@ export function App() {
     );
   } else if (tab === 'duplicates') {
     sheetContent = (
-      <Duplicates onOpenContact={(gId) => void openContact(gId)} selectedId={selected?.g_id ?? null} />
+      <Duplicates
+        key={duplicatesVersion}
+        onOpenContact={(gId) => void openContact(gId)}
+        selectedId={selected?.g_id ?? null}
+        selectionMode={selectionMode}
+        selectedIds={selectedIds}
+        onToggleSelectionMode={selectionMode ? cancelSelection : startSelection}
+        onToggleSelect={toggleSelect}
+      />
     );
   } else if (selected) {
     sheetContent = (
@@ -504,6 +627,7 @@ export function App() {
         key={selected.g_id}
         contact={selected}
         onChange={notesChanged}
+        onDelete={() => requestDelete([{ gId: selected.g_id, name: contactLabel(selected) }])}
         showBack={!isDesktop}
         onBack={deselect}
       />
@@ -537,6 +661,15 @@ export function App() {
         </div>
       )}
       {sheetContent}
+      {selectionMode && tab !== 'ai' && (
+        <SelectionBar
+          count={selectedIds.size}
+          onCancel={cancelSelection}
+          onDelete={() =>
+            requestDelete(Object.entries(selection).map(([gId, name]) => ({ gId, name })))
+          }
+        />
+      )}
     </main>
   );
 
@@ -623,6 +756,21 @@ export function App() {
             void refreshPending();
           }}
           onChanged={setPendingCount}
+        />
+      )}
+
+      {pendingDelete && (
+        <DeleteConfirmModal
+          targets={pendingDelete}
+          googleConnected={connected}
+          busy={deleting}
+          error={deleteError}
+          onCancel={() => {
+            if (deleting) return;
+            setPendingDelete(null);
+            setDeleteError(null);
+          }}
+          onConfirm={() => void confirmDelete()}
         />
       )}
     </div>

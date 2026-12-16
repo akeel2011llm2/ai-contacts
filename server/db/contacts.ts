@@ -119,7 +119,7 @@ export function listContacts(opts: ListOptions = {}): { contacts: StoredContact[
     SELECT contacts.*
     FROM contacts
     ${where}
-    ORDER BY COALESCE(contacts.name, '') COLLATE NOCASE
+    ORDER BY (contacts.name IS NULL OR contacts.name = ''), COALESCE(contacts.name, '') COLLATE NOCASE
     LIMIT @limit OFFSET @offset
   `).all({ ...params, limit, offset }) as ContactRow[];
 
@@ -129,6 +129,26 @@ export function listContacts(opts: ListOptions = {}): { contacts: StoredContact[
 export function getContact(gId: string): StoredContact | null {
   const row = db.prepare('SELECT * FROM contacts WHERE g_id = ?').get(gId) as ContactRow | undefined;
   return row ? parseRow(row) : null;
+}
+
+/**
+ * Delete contacts permanently. Notes are removed by the ON DELETE CASCADE
+ * foreign key; embedding rows have no FK so they are cleared explicitly.
+ */
+export function deleteContacts(ids: string[]): number {
+  if (ids.length === 0) return 0;
+  const unique = [...new Set(ids)];
+  const placeholders = unique.map(() => '?').join(',');
+  const tx = db.transaction(() => {
+    db.prepare(`DELETE FROM embeddings WHERE entity = 'contact' AND entity_id IN (${placeholders})`).run(...unique);
+    const info = db.prepare(`DELETE FROM contacts WHERE g_id IN (${placeholders})`).run(...unique);
+    return info.changes;
+  });
+  return tx();
+}
+
+export function deleteContact(gId: string): boolean {
+  return deleteContacts([gId]) > 0;
 }
 
 /** Delete contacts that vanished from Google (e.g. user deleted them on the phone). */

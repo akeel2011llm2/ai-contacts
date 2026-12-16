@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, type AiSearchHit, type AiStatusPayload, type AiUnderstood } from '../lib/api';
-import { toast } from '../lib/ui';
+import { contactLabel, toast } from '../lib/ui';
 import { Avatar } from './Avatar';
 import { Icon } from './Icon';
 
@@ -29,6 +29,8 @@ export function AiPanel({ onOpenContact, selectedId, status, onRefreshStatus, on
   const [settings, setSettings] = useState<Settings | null>(null);
   const [saving, setSaving] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const settingsRef = useRef<HTMLDetailsElement>(null);
 
   useEffect(() => {
     if (!status) return;
@@ -49,6 +51,7 @@ export function AiPanel({ onOpenContact, selectedId, status, onRefreshStatus, on
     try {
       await api.aiEmbed();
       await onRefreshStatus();
+      toast('AI index rebuilt');
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -56,7 +59,7 @@ export function AiPanel({ onOpenContact, selectedId, status, onRefreshStatus, on
     }
   };
 
-  const run = async (mode: 'search' | 'ask') => {
+  const ask = async () => {
     if (!prompt.trim()) return;
     setBusy(true);
     setError(null);
@@ -64,15 +67,10 @@ export function AiPanel({ onOpenContact, selectedId, status, onRefreshStatus, on
     setAnswer(null);
     setUnderstood(null);
     try {
-      if (mode === 'search') {
-        const res = await api.aiSearch(prompt.trim());
-        setHits(res.contacts);
-      } else {
-        const res = await api.aiAsk(prompt.trim());
-        setAnswer(res.answer);
-        setHits(res.contacts);
-        setUnderstood(res.understood ?? null);
-      }
+      const res = await api.aiAsk(prompt.trim());
+      setAnswer(res.answer);
+      setHits(res.contacts);
+      setUnderstood(res.understood ?? null);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -110,6 +108,7 @@ export function AiPanel({ onOpenContact, selectedId, status, onRefreshStatus, on
     try {
       const res = await api.aiSettings(settings.provider, chatValue || undefined, embedValue || undefined);
       onSetStatus(res);
+      toast('AI settings saved');
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -117,44 +116,51 @@ export function AiPanel({ onOpenContact, selectedId, status, onRefreshStatus, on
     }
   };
 
+  const openSettings = () => {
+    setSettingsOpen(true);
+    window.requestAnimationFrame(() => {
+      settingsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  };
+
   return (
     <>
       <div className="page-head is-fresh">
-        <h1 className="page-title">Ask AI</h1>
+        <div className="page-head__row">
+          <h1 className="page-title">Ask AI</h1>
+          {status && (
+            <button type="button" className="btn-ghost btn-sm" onClick={openSettings}>
+              <Icon name="settings" /> AI settings
+            </button>
+          )}
+        </div>
         <p className="page-sub">Ask in plain language — the AI searches names, notes and details across your own contacts.</p>
       </div>
 
       <div className="sheet-stack">
-        <section className="card ai-status-card">
-          {status?.active ? (
-            <div className="ai-status-row">
-              <div className="ai-model">
-                <strong>{status.active.label}</strong>
-                <div title={`${status.active.chatModel} · ${status.active.embedModel}`}>
-                  {status.active.chatModel} · {status.active.embedModel}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => void doEmbed()}
-                disabled={embedding}
-                className={needEmbed ? 'btn-pop btn-sm' : 'btn-ghost btn-sm'}
-                title="Re-index all contacts with the current embedding model"
-              >
-                <Icon name="refresh" /> {embedding ? 'Embedding…' : needEmbed ? 'Embed contacts' : 'Re-index'}
-              </button>
+        {status && !status.active && (
+          <div className="callout callout--warn" style={{ margin: 0 }}>
+            <span className="callout__icon"><Icon name="alert" /></span>
+            <div>
+              <div className="callout__title">AI is not available</div>
+              <p>{status.error ?? 'No AI provider is configured. Open AI settings to choose one.'}</p>
             </div>
-          ) : (
-            <p style={{ fontSize: 12, color: 'var(--warn-ink)' }}>{status?.error ?? 'Loading AI status…'}</p>
-          )}
-          {needEmbed && status?.active && (
-            <p className="ai-hint">
-              {status.totalContacts === 0
-                ? 'Sync your contacts first, then build the AI index.'
-                : `${status.totalContacts - status.embedded} contact${status.totalContacts - status.embedded === 1 ? '' : 's'} still need indexing before AI answers are available.`}
-            </p>
-          )}
-        </section>
+          </div>
+        )}
+
+        {needEmbed && status?.active && (
+          <div className="callout callout--info" style={{ margin: 0 }}>
+            <span className="callout__icon"><Icon name="info" /></span>
+            <div>
+              <div className="callout__title">AI index incomplete</div>
+              <p>
+                {status.embedded} of {status.totalContacts} contacts indexed. Open{' '}
+                <button type="button" className="link-btn" onClick={openSettings}>AI settings</button>{' '}
+                to finish indexing.
+              </p>
+            </div>
+          </div>
+        )}
 
         <section className="card ai-prompt-card">
           <label className="eyebrow" htmlFor="ai-prompt">What do you want to know?</label>
@@ -163,32 +169,24 @@ export function AiPanel({ onOpenContact, selectedId, status, onRefreshStatus, on
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void run('ask');
+              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void ask();
             }}
             rows={3}
             style={{ marginTop: 8 }}
-            placeholder={needEmbed ? 'Embed contacts first, then ask…' : 'e.g. “who do I call about my car insurance?”'}
+            placeholder={needEmbed ? 'Build the AI index in settings first, then ask…' : 'e.g. “who do I call about my car insurance?”'}
             className="field"
           />
           <div className="ai-actions">
             <button
               type="button"
-              onClick={() => void run('search')}
-              disabled={busy || needEmbed || !prompt.trim()}
-              className="btn-ghost"
-            >
-              <Icon name="search" /> {busy ? 'Working…' : 'AI Search'}
-            </button>
-            <button
-              type="button"
-              onClick={() => void run('ask')}
+              onClick={() => void ask()}
               disabled={busy || needEmbed || !prompt.trim()}
               className="btn-pop"
             >
               <Icon name="spark" /> {busy ? 'Thinking…' : 'Ask AI'}
             </button>
           </div>
-          <p className="ai-hint">Ctrl+Enter asks AI. Search finds contacts; Ask AI writes a short answer with sources.</p>
+          <p className="ai-hint">Ctrl+Enter asks. The answer is written from your own contacts, with sources below.</p>
 
           {error && (
             <div className="callout callout--warn" style={{ marginTop: 10, marginBottom: 0 }}>
@@ -254,7 +252,7 @@ export function AiPanel({ onOpenContact, selectedId, status, onRefreshStatus, on
                   >
                     <Avatar name={h.name} photo={h.photo_url} size={30} active={selectedId === h.g_id} />
                     <span className="contact-item__body">
-                      <span className="contact-item__name" style={{ display: 'block' }}>{h.name ?? '(no name)'}</span>
+                      <span className="contact-item__name" style={{ display: 'block' }}>{contactLabel(h)}</span>
                       <span className="contact-item__sub" style={{ display: 'block' }}>
                         {h.phones.map((p) => p.value).join(' · ') || h.emails.map((e) => e.value).join(' · ') || '—'}
                       </span>
@@ -268,13 +266,35 @@ export function AiPanel({ onOpenContact, selectedId, status, onRefreshStatus, on
         )}
 
         {status && settings && (
-          <details className="card ai-settings">
+          <details
+            className="card ai-settings"
+            ref={settingsRef}
+            open={settingsOpen}
+            onToggle={(e) => setSettingsOpen((e.currentTarget as HTMLDetailsElement).open)}
+          >
             <summary>
-              <Icon name="chev" /> AI settings
+              <Icon name="chev" /> AI settings &amp; index
               <span className="spacer" />
-              <span style={{ fontSize: 10.5, fontWeight: 400, color: 'var(--muted)' }}>provider &amp; models</span>
+              <span style={{ fontSize: 10.5, fontWeight: 400, color: 'var(--muted)' }}>
+                {status.active ? status.active.chatModel : 'not configured'}
+              </span>
             </summary>
             <div className="ai-settings__body">
+              <div className="account-lines">
+                <div className="account-line">
+                  <span>Provider</span>
+                  <strong>{status.active?.label ?? '—'}</strong>
+                </div>
+                <div className="account-line">
+                  <span>Embedding model</span>
+                  <strong>{status.active?.embedModel ?? '—'}</strong>
+                </div>
+                <div className="account-line">
+                  <span>Indexed</span>
+                  <strong>{status.embedded} / {status.totalContacts}</strong>
+                </div>
+              </div>
+
               <label className="setting-row">
                 <span>Provider</span>
                 <select
@@ -325,6 +345,24 @@ export function AiPanel({ onOpenContact, selectedId, status, onRefreshStatus, on
                 <button type="button" onClick={() => void save()} disabled={saving} className="btn-pop btn-sm">
                   {saving ? 'Saving…' : 'Save settings'}
                 </button>
+              </div>
+
+              <div className="ai-index">
+                <span className="eyebrow">AI index</span>
+                <p className="ai-hint">
+                  {needEmbed
+                    ? `${status.totalContacts - status.embedded} contact${status.totalContacts - status.embedded === 1 ? '' : 's'} still need indexing.`
+                    : 'All contacts are indexed. Re-indexing is only needed after changing the embedding model.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void doEmbed()}
+                  disabled={embedding || !status.active || status.totalContacts === 0}
+                  className={needEmbed ? 'btn-pop btn-sm' : 'btn-ghost btn-sm'}
+                >
+                  <Icon name="refresh" /> {embedding ? 'Embedding…' : needEmbed ? 'Build AI index' : 'Re-index all'}
+                </button>
+                <p className="ai-hint">Indexing sends contact text to the AI provider and uses AI usage.</p>
               </div>
             </div>
           </details>

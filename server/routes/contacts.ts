@@ -1,9 +1,12 @@
 import type { FastifyInstance } from 'fastify';
-import { listContacts, getContact } from '../db/contacts.js';
+import { deleteContact, deleteContacts, listContacts, getContact } from '../db/contacts.js';
 import { listAllNotes, listNotes } from '../db/notes.js';
 import { lookupByNumber } from '../db/lookup.js';
 import { toVCard, toVCards } from '../vcard.js';
 import { contactsToXlsx, xlsxFilename } from '../xlsx.js';
+import { isConnected } from '../google/auth.js';
+import { deleteGoogleContact } from '../google/peopleApi.js';
+import { invalidateVectorCache } from '../ai/embed.js';
 
 function safeFilename(base: string, fallback: string): string {
   const clean = base.replace(/[^\w.-]+/g, '_').slice(0, 60) || fallback;
@@ -84,6 +87,56 @@ export default function contactRoutes(app: FastifyInstance) {
       .type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
       .header('Content-Disposition', `attachment; filename="${xlsxFilename(meta)}"`)
       .send(buffer);
+  });
+
+  /** Delete one contact (also from Google Contacts when connected). */
+  app.delete('/contacts/:gId', async (req, reply) => {
+    const { gId } = req.params as { gId: string };
+    if (!getContact(gId)) return reply.code(404).send({ error: 'contact not found' });
+
+    const connected = isConnected();
+    if (connected) {
+      try {
+        await deleteGoogleContact(gId);
+      } catch (e) {
+        return reply.code(502).send({ error: `Google delete failed: ${(e as Error).message}` });
+      }
+    }
+
+    const deleted = deleteContact(gId);
+    invalidateVectorCache();
+    return { ok: true, deleted, google: connected };
+  });
+
+  /** Bulk delete. Contacts Google refuses to delete stay in the local DB. */
+  app.post('/contacts/delete', async (req, reply) => {
+    const body = (req.body ?? {}) as { ids?: unknown };
+    const ids = Array.isArray(body.ids)
+      ? [...new Set(body.ids.filter((v): v is string => typeof v === 'string' && v.trim() !== ''))]
+      : [];
+    if (ids.length === 0) return reply.code(400).send({ error: 'ids is required' });
+    if (ids.length > 500) return reply.code(400).send({ error: 'delete at most 500 contacts at once' });
+
+    const connected = isConnected();
+    const failed: { gId: string; error: string }[] = [];
+    const removable: string[] = [];
+    for (const gId of ids) {
+      if (!getContact(gId)) continue;
+      if (!connected) {
+        removable.push(gId);
+        continue;
+      }
+      try {
+        await deleteGoogleContact(gId);
+        removable.push(gId);
+      } catch (e) {
+        failed.push({ gId, error: (e as Error).message });
+      }
+    }
+
+    const deleted = deleteContacts(removable);
+    if (deleted > 0) invalidateVectorCache();
+    return { ok: true, deleted, failed, google: connected };
   });
 
   app.get('/contacts/:gId', async (req, reply) => {

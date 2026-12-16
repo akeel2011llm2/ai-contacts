@@ -1,17 +1,18 @@
 import { useState, type ReactNode } from 'react';
 import { api, type ContactWithNotes, type Note } from '../lib/api';
-import { toast } from '../lib/ui';
+import { contactLabel, toast } from '../lib/ui';
 import { Avatar } from './Avatar';
 import { Icon } from './Icon';
 
 interface Props {
   contact: ContactWithNotes;
   onChange: () => void;
+  onDelete: () => void;
   showBack?: boolean;
   onBack?: () => void;
 }
 
-export function ContactDetail({ contact, onChange, showBack = false, onBack }: Props) {
+export function ContactDetail({ contact, onChange, onDelete, showBack = false, onBack }: Props) {
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [noteError, setNoteError] = useState<string | null>(null);
@@ -67,7 +68,12 @@ export function ContactDetail({ contact, onChange, showBack = false, onBack }: P
     }
   };
 
-  const org = contact.orgs[0];
+  const orgs = contact.orgs.filter(
+    (o, i, all) =>
+      all.findIndex((x) => x.name === o.name && (x.title ?? '') === (o.title ?? '')) === i,
+  );
+  const org = orgs[0];
+  const title = contactLabel(contact);
 
   return (
     <>
@@ -78,9 +84,9 @@ export function ContactDetail({ contact, onChange, showBack = false, onBack }: P
           </button>
         )}
         <div className="contact-hero">
-          <Avatar name={contact.name} photo={contact.photo_url} size={58} active />
+          <Avatar name={title} photo={contact.photo_url} size={58} active />
           <div className="contact-hero__meta">
-            <h1 className="page-title">{contact.name ?? '(unnamed)'}</h1>
+            <h1 className="page-title">{title}</h1>
             {org?.name && (
               <p className="page-sub">
                 {org.title ? `${org.title}, ` : ''}{org.name}
@@ -105,6 +111,14 @@ export function ContactDetail({ contact, onChange, showBack = false, onBack }: P
               <button type="button" className="btn-ghost" onClick={exportVCard} title="Export vCard">
                 <Icon name="download" /> vCard
               </button>
+              <button
+                type="button"
+                className="btn-ghost btn-ghost--danger"
+                onClick={onDelete}
+                title="Delete this contact"
+              >
+                <Icon name="trash" /> Delete
+              </button>
             </div>
           </div>
         </div>
@@ -112,32 +126,48 @@ export function ContactDetail({ contact, onChange, showBack = false, onBack }: P
 
       <div className="sheet-stack">
         <section className="card card-pad">
+          <div className="section-head">
+            <h2 className="section-title">Contact details</h2>
+            <span className="muted" style={{ fontSize: 10.5 }}>
+              {contact.phones.length + contact.emails.length + orgs.length} saved
+            </span>
+          </div>
           <div className="detail-grid">
             <FieldRow
               label="Phone"
               items={contact.phones}
               copyValue={(p) => p.value}
-              render={(p) => <a href={`tel:${p.value}`}>{p.value}</a>}
-              empty="—"
+              render={(p) => (
+                <>
+                  <a href={`tel:${p.value}`}>{p.value}</a>
+                  {p.type && <span className="field-type">{p.type}</span>}
+                </>
+              )}
+              empty="No phone number"
             />
             <FieldRow
               label="Email"
               items={contact.emails}
               copyValue={(e) => e.value}
-              render={(e) => <a href={`mailto:${e.value}`}>{e.value}</a>}
-              empty="—"
+              render={(e) => (
+                <>
+                  <a href={`mailto:${e.value}`}>{e.value}</a>
+                  {e.type && <span className="field-type">{e.type}</span>}
+                </>
+              )}
+              empty="No email address"
             />
             <FieldRow
               label="Company"
-              items={contact.orgs}
+              items={orgs}
               render={(o) => <span>{[o.name, o.title].filter(Boolean).join(' · ')}</span>}
-              empty="—"
+              empty="No company"
             />
             <FieldRow
               label="Birthday"
               items={contact.birthday ? [{ value: contact.birthday }] : []}
               render={(b) => <span>{b.value}</span>}
-              empty="—"
+              empty="No birthday"
             />
           </div>
         </section>

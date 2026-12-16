@@ -102,6 +102,25 @@ export function initials(name: string | null | undefined): string {
     .toUpperCase();
 }
 
+/**
+ * Friendly row title. Many Google contacts have no name at all (just a number
+ * or an email), so fall back to the first phone/email instead of showing a
+ * faceless "unnamed" row.
+ */
+export function contactLabel(c: {
+  name?: string | null;
+  phones?: { value: string }[];
+  emails?: { value: string }[];
+}): string {
+  const name = c.name?.trim();
+  if (name) return name;
+  const phone = c.phones?.[0]?.value?.trim();
+  if (phone) return phone;
+  const email = c.emails?.[0]?.value?.trim();
+  if (email) return email;
+  return '(no name)';
+}
+
 export function focusGlobalSearch(): void {
   const active = document.querySelector<HTMLInputElement>('#global-search');
   const mobile = document.querySelector<HTMLInputElement>('#mobile-contact-search');
