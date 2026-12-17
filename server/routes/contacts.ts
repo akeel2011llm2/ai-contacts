@@ -9,6 +9,7 @@ import { deleteGoogleContact } from '../google/peopleApi.js';
 import { invalidateVectorCache } from '../ai/embed.js';
 import { externalLookup, resolveLookupProvider } from '../callerid/service.js';
 import { isExternalProvider } from '../callerid/store.js';
+import { recordExternalSearch, recordLocalSearch } from '../callerid/recent.js';
 import type { CallerIdProviderId } from '../callerid/types.js';
 
 function safeFilename(base: string, fallback: string): string {
@@ -43,11 +44,13 @@ export default function contactRoutes(app: FastifyInstance) {
     }
 
     const local = lookupByNumber(number);
+    recordLocalSearch(number, local.matches);
     if (!isExternalProvider(provider)) {
       return { number, provider, matches: local.matches };
     }
 
     const external = await externalLookup(provider, number);
+    recordExternalSearch(number, external);
     return { number, provider, matches: local.matches, external };
   });
 

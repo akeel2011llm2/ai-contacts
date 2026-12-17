@@ -133,6 +133,20 @@ export interface ExternalLookup {
   error?: string;
 }
 
+export interface RecentSearch {
+  id: string;
+  number: string;
+  provider: CallerIdProviderId;
+  providerLabel: string;
+  at: string;
+  localMatchCount: number;
+  localName: string | null;
+  externalStatus: ExternalLookup['status'] | null;
+  externalName: string | null;
+  externalSpam: boolean | null;
+  externalError: string | null;
+}
+
 export interface OtpRequestResponse {
   ok: boolean;
   alreadyLoggedIn?: boolean;
@@ -234,6 +248,9 @@ export const api = {
     ),
 
   callerIdStatus: () => request<CallerIdStatus>('/callerid/status'),
+  callerIdRecent: () => request<{ entries: RecentSearch[] }>('/callerid/recent'),
+  clearCallerIdRecent: () =>
+    request<{ ok: boolean }>('/callerid/recent', { method: 'DELETE' }),
   callerIdLookup: (provider: ExternalProviderId, number: string) =>
     request<ExternalLookup>(
       `/callerid/lookup?number=${encodeURIComponent(number)}&provider=${encodeURIComponent(provider)}`,

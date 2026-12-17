@@ -10,6 +10,7 @@ import {
   verifyCallerIdOtp,
 } from '../callerid/service.js';
 import { isExternalProvider } from '../callerid/store.js';
+import { clearRecentSearches, getRecentSearches, recordExternalSearch } from '../callerid/recent.js';
 
 function errorMessage(e: unknown): string {
   return e instanceof Error ? e.message : 'Caller ID request failed';
@@ -43,7 +44,18 @@ export default function callerIdRoutes(app: FastifyInstance) {
     if (!isExternalProvider(provider)) {
       return reply.code(400).send({ error: 'Choose a Truecaller identifier provider for external lookup.' });
     }
-    return externalLookup(provider, number);
+    const result = await externalLookup(provider, number);
+    recordExternalSearch(number, result);
+    return result;
+  });
+
+  /** The current user's last 15 reverse-number searches. */
+  app.get('/callerid/recent', async () => ({ entries: getRecentSearches() }));
+
+  /** Forget the current user's recent searches. */
+  app.delete('/callerid/recent', async () => {
+    clearRecentSearches();
+    return { ok: true };
   });
 
   /** Start Truecaller OTP login (phone number in international format). */

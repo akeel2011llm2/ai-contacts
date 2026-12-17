@@ -11,6 +11,7 @@ import {
   type ExternalProviderId,
   type LookupResult,
   type MePayload,
+  type RecentSearch,
 } from './lib/api';
 import { contactLabel, toast, useLayoutMode, type Tab } from './lib/ui';
 import { TopBar } from './components/TopBar';
@@ -28,6 +29,7 @@ import {
 import { Onboarding } from './components/Onboarding';
 import { AdminUsers } from './components/AdminUsers';
 import { CallerIdPanel } from './components/CallerIdPanel';
+import { RecentLookups } from './components/RecentLookups';
 import { CallerIdSettingsModal } from './components/CallerIdSettingsModal';
 import { Icon } from './components/Icon';
 
@@ -57,6 +59,7 @@ export function App() {
   const [externalLoading, setExternalLoading] = useState(false);
   const [externalError, setExternalError] = useState<string | null>(null);
   const [callerId, setCallerId] = useState<CallerIdStatus | null>(null);
+  const [recent, setRecent] = useState<RecentSearch[]>([]);
   const [callerIdRevision, setCallerIdRevision] = useState(0);
   const [showCallerId, setShowCallerId] = useState(false);
   const [callerIdFocus, setCallerIdFocus] = useState<ExternalProviderId | undefined>(undefined);
@@ -127,6 +130,15 @@ export function App() {
     }
   }, []);
 
+  const refreshRecent = useCallback(async () => {
+    try {
+      const res = await api.callerIdRecent();
+      setRecent(res.entries);
+    } catch {
+      /* non-fatal */
+    }
+  }, []);
+
   const applyCallerIdStatus = useCallback((next: CallerIdStatus) => {
     setCallerId(next);
     // Re-run any active number lookup when connection state changes.
@@ -157,6 +169,30 @@ export function App() {
 
   const approved = me?.status === 'approved';
   const isAdmin = Boolean(me?.isAdmin);
+
+  // Load the user's recent number searches once they are approved.
+  useEffect(() => {
+    if (!approved) return;
+    void refreshRecent();
+  }, [approved, refreshRecent]);
+
+  // Refresh the recent list shortly after a lookup resolves (the server records
+  // each lookup as it runs).
+  useEffect(() => {
+    if (!approved || (!lookup && !externalLookup)) return;
+    const t = window.setTimeout(() => void refreshRecent(), 250);
+    return () => window.clearTimeout(t);
+  }, [lookup, externalLookup, approved, refreshRecent]);
+
+  const handleClearRecent = async () => {
+    try {
+      await api.clearCallerIdRecent();
+      setRecent([]);
+      toast('Recent searches cleared');
+    } catch (e) {
+      toast((e as Error).message);
+    }
+  };
 
   // After approval, load identity, sync state, AI index status and setup progress.
   useEffect(() => {
@@ -233,7 +269,7 @@ export function App() {
     setLookupLoading(true);
     const t = setTimeout(() => {
       api
-        .lookupNumber(query.trim())
+        .lookupNumber(query.trim(), 'local')
         .then((res) => {
           if (!cancelled) setLookup(res);
         })
@@ -630,6 +666,14 @@ export function App() {
     />
   );
 
+  const recentCard = (
+    <RecentLookups
+      entries={recent}
+      onPick={(number) => handleQueryChange(number)}
+      onClear={() => void handleClearRecent()}
+    />
+  );
+
   // ── Desktop sidebar ────────────────────────────────────────────────────────
   const sidebar = (
     <aside className="sidebar" aria-label="Contacts list">
@@ -713,7 +757,12 @@ export function App() {
         </label>
       </div>
 
-      {showLookup && <div className="callerid-mobile-wrap">{callerIdPanel}</div>}
+      {showLookup && (
+        <div className="callerid-mobile-wrap">
+          {callerIdPanel}
+          {recentCard}
+        </div>
+      )}
 
       <section className={`card contacts-list-card ${selectionMode ? 'is-selecting' : ''}`}>
         {showLookup && <p className="contacts-count">{lookupLabel}</p>}
@@ -727,6 +776,8 @@ export function App() {
           onToggleSelect={toggleSelect}
         />
       </section>
+
+      {!showLookup && recent.length > 0 && <div className="recent-mobile">{recentCard}</div>}
     </>
   );
 
@@ -777,7 +828,10 @@ export function App() {
               : `Results for ${lookupDigits}. Saved-contact matches are listed in the sidebar.`}
           </p>
         </div>
-        <div className="sheet-stack">{callerIdPanel}</div>
+        <div className="sheet-stack">
+          {callerIdPanel}
+          {recentCard}
+        </div>
       </>
     ) : (
       <ContactsOverview
@@ -786,6 +840,7 @@ export function App() {
         aiTotal={aiTotal}
         connected={connected}
         lastSyncAt={lastSyncAt}
+        recentCard={recentCard}
       />
     );
   } else {
@@ -986,12 +1041,14 @@ function ContactsOverview({
   aiTotal,
   connected,
   lastSyncAt,
+  recentCard,
 }: {
   total: number;
   aiEmbedded: number;
   aiTotal: number;
   connected: boolean;
   lastSyncAt: string | null;
+  recentCard: ReactNode;
 }) {
   return (
     <>
@@ -1021,6 +1078,8 @@ function ContactsOverview({
             </div>
           </div>
         </section>
+
+        {recentCard}
 
         <section className="overview-hint">
           <span className="overview-hint__icon"><Icon name="search" /></span>
