@@ -2,8 +2,8 @@
 
 Local-first web app for your Google mobile contacts: sync them, search them, and
 attach searchable notes. Includes AI answers over your own contacts, reverse
-number lookup, duplicate detection, guarded deletion, Excel/vCard export, and an
-installable PWA UI.
+number lookup with optional Caller ID providers, duplicate detection, guarded
+deletion, Excel/vCard export, and an installable PWA UI.
 
 - **Server** — Node 20+ / Fastify / TypeScript / SQLite (per-user DB)
 - **Client** — React + Vite + Paper UI Kit (hand-written CSS)
@@ -70,7 +70,8 @@ NODE_ENV=production npm start
 | GET | `/api/sync/status` | contact count, last sync time |
 | POST | `/api/sync` | full sync from Google |
 | GET | `/api/contacts?q=&limit=&offset=` | list + search |
-| GET | `/api/contacts/lookup?number=` | reverse number lookup (partial/formatted numbers OK) |
+| GET | `/api/contacts/lookup?number=&provider=` | reverse number lookup; local saved-contact matches (plus an external result if an explicit Truecaller `provider` is passed) |
+| GET | `/api/callerid/lookup?number=&provider=` | external Caller ID result for the selected Truecaller provider |
 | GET | `/api/contacts/vcard?ids=` | export all (or subset) as vCard |
 | POST | `/api/contacts/xlsx` | export all, or `{ids}` (Ask AI results), as Excel |
 | DELETE | `/api/contacts/:gId` | delete one contact (also in Google) |
@@ -81,6 +82,41 @@ NODE_ENV=production npm start
 | GET/POST | `/api/contacts/:gId/notes` | list / create notes |
 | PATCH/DELETE | `/api/notes/:id` | update / delete note |
 | POST | `/api/contacts/:gId/notes/push` | push notes into Google biography |
+| GET | `/api/callerid/status` | identifier providers, connection state, current selection |
+| POST | `/api/callerid/settings` | select provider `{provider: "local" \| "benojir" \| "truecallerjs"}` |
+| POST | `/api/callerid/:provider/otp/request` | send a Truecaller login OTP `{phoneNumber}` |
+| POST | `/api/callerid/:provider/otp/verify` | verify the OTP `{otp}` and store the session token |
+| POST | `/api/callerid/:provider/logout` | forget the stored session token for that provider |
+
+## Caller ID providers
+
+Searching a phone number in the contacts search box always returns matches from
+your saved contacts and can also query an external Caller ID identifier. Pick
+the identifier from the **Caller ID** panel shown for number searches, or from
+**Account → Caller ID**. Each user connects their own account; credentials are
+stored only in that user's private SQLite settings.
+
+| Provider | Source | How it works |
+|---|---|---|
+| **My contacts** (default) | built in | Reverse lookup against your saved Google/synced contacts |
+| **Truecaller Lite** (`benojir`) | [Benojir/Caller-ID](https://github.com/Benojir/Caller-ID) | OTP onboarding + direct Truecaller search endpoints copied from that Android app |
+| **TruecallerJS** (`truecallerjs`) | [ni554n/truecallerjs_bot](https://github.com/ni554n/truecallerjs_bot) / [truecallerjs](https://www.npmjs.com/package/truecallerjs) | OTP login via the `truecallerjs@2.2.0` library used by that bot, plus onboarding completion for new accounts |
+
+- Connect a provider in the **Caller ID** dialog with the phone number
+  registered with Truecaller. Enter the OTP Truecaller sends you; the resulting
+  installation token is saved for your user only and OTP codes are never stored.
+- Optional server-wide fallback: set `TRUECALLER_INSTALLATION_ID` (or
+  `CALLERID_BENOJIR_INSTALLATION_ID` / `CALLERID_TRUECALLERJS_INSTALLATION_ID`)
+  to reuse a pre-existing installation token instead of connecting through the
+  UI. `CALLERID_COUNTRY_CODE` (default `IN`) is the region assumed for numbers
+  entered without a country code, and `CALLERID_PROVIDER` sets the initial
+  default.
+- External matches are cached in memory for 10 minutes per user/provider/number
+  and the UI debounces external lookups (~700 ms) to reduce rate limiting.
+- These providers use Truecaller's **unofficial** mobile API (or open-source
+  clients built on it). They are not affiliated with Truecaller, may be
+  rate-limited or blocked, and can change without notice. Only use them with
+  your own account and in line with applicable laws and privacy expectations.
 
 ## AI providers
 

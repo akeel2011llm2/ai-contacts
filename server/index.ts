@@ -12,6 +12,7 @@ import noteRoutes from './routes/notes.js';
 import aiRoutes from './routes/ai.js';
 import duplicateRoutes from './routes/duplicates.js';
 import userRoutes from './routes/users.js';
+import callerIdRoutes from './routes/callerid.js';
 import { ADMIN_EMAIL, SERVER_ROOT, getAppUser, runWithUser } from './db/db.js';
 import { resolveRequestEmail } from './userContext.js';
 
@@ -117,6 +118,7 @@ app.register(contactRoutes, { prefix: '/api' });
 app.register(noteRoutes, { prefix: '/api' });
 app.register(aiRoutes, { prefix: '/api' });
 app.register(duplicateRoutes, { prefix: '/api' });
+app.register(callerIdRoutes, { prefix: '/api' });
 
 app.get('/api/health', async () => ({ ok: true, service: 'ai-contacts' }));
 

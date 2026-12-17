@@ -15,8 +15,10 @@ interface Props {
   ai: AiStatusPayload | null;
   lastSyncAt: string | null;
   syncing: boolean;
+  callerIdLabel: string;
   onClose: () => void;
   onOpenAdmin: () => void;
+  onOpenCallerId: () => void;
   onOpenSetup: () => void;
   onSync: () => void;
   onConnect: () => void;
@@ -35,8 +37,10 @@ export function AccountMenu({
   ai,
   lastSyncAt,
   syncing,
+  callerIdLabel,
   onClose,
   onOpenAdmin,
+  onOpenCallerId,
   onOpenSetup,
   onSync,
   onConnect,
@@ -154,6 +158,12 @@ export function AccountMenu({
 
           <section className="account-section">
             <span className="eyebrow">Preferences</span>
+            <button type="button" className="account-row" onClick={onOpenCallerId}>
+              <Icon name="phone" />
+              <span>Caller ID</span>
+              <span className="spacer" />
+              <span className="account-row__value">{callerIdLabel}</span>
+            </button>
             <button type="button" className="account-row" onClick={() => toggleTheme()}>
               <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
               <span>{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>

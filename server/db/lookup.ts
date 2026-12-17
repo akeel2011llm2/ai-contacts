@@ -1,5 +1,11 @@
 import { listContacts, type StoredContact } from './contacts.js';
 
+/** A local contact match — flattened so it can be rendered like a Contact. */
+export interface LookupMatch extends StoredContact {
+  matched_phone: string;
+  match: 'exact' | 'suffix';
+}
+
 export interface LookupHit {
   contact: StoredContact;
   matched_phone: string;
@@ -8,7 +14,7 @@ export interface LookupHit {
 
 export interface LookupResult {
   number: string;
-  matches: LookupHit[];
+  matches: LookupMatch[];
 }
 
 /** Keep only digits (drop +, spaces, dashes, parens). */
@@ -55,5 +61,11 @@ export function lookupByNumber(raw: string, limit = 50): LookupResult {
   const byName = (a: LookupHit, b: LookupHit) =>
     (a.contact.name ?? '~').localeCompare(b.contact.name ?? '~');
 
-  return { number: raw, matches: [...exact, ...suffix].sort(byName).slice(0, limit) };
+  return {
+    number: raw,
+    matches: [...exact, ...suffix]
+      .sort(byName)
+      .slice(0, limit)
+      .map((hit) => ({ ...hit.contact, matched_phone: hit.matched_phone, match: hit.match })),
+  };
 }

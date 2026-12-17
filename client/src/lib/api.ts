@@ -65,9 +65,91 @@ export interface NumberMatch extends Contact {
   match: 'exact' | 'suffix';
 }
 
+export type ExternalProviderId = 'benojir' | 'truecallerjs';
+export type CallerIdProviderId = 'local' | ExternalProviderId;
+
+export interface CallerIdentityAddress {
+  city: string | null;
+  countryCode: string | null;
+  timeZone: string | null;
+  type: string | null;
+}
+
+export interface CallerIdentityPhone {
+  value: string;
+  type: string | null;
+}
+
+export interface CallerIdentityEmail {
+  value: string;
+  service: string | null;
+  caption: string | null;
+  type: string | null;
+}
+
+export interface CallerIdentitySpam {
+  isSpam: boolean;
+  score: number | null;
+  type: string | null;
+}
+
+export interface CallerIdentity {
+  provider: ExternalProviderId;
+  name: string | null;
+  altName: string | null;
+  names: string[];
+  otherNames: string[];
+  phones: CallerIdentityPhone[];
+  addresses: CallerIdentityAddress[];
+  emails: CallerIdentityEmail[];
+  photoUrl: string | null;
+  spam: CallerIdentitySpam | null;
+  tags: string[];
+  badges: string[];
+  score: number | null;
+}
+
+export interface CallerIdProviderStatus {
+  id: CallerIdProviderId;
+  label: string;
+  description: string;
+  sourceUrl: string | null;
+  requiresLogin: boolean;
+  connected: boolean;
+  account: string | null;
+  selected: boolean;
+}
+
+export interface CallerIdStatus {
+  selected: CallerIdProviderId;
+  providers: CallerIdProviderStatus[];
+}
+
+export interface ExternalLookup {
+  provider: ExternalProviderId;
+  providerLabel: string;
+  status: 'ok' | 'not_connected' | 'error';
+  identity?: CallerIdentity;
+  error?: string;
+}
+
+export interface OtpRequestResponse {
+  ok: boolean;
+  alreadyLoggedIn?: boolean;
+  message: string;
+}
+
+export interface OtpVerifyResponse {
+  ok: boolean;
+  message: string;
+  status: CallerIdStatus;
+}
+
 export interface LookupResult {
   number: string;
+  provider?: CallerIdProviderId;
   matches: NumberMatch[];
+  external?: ExternalLookup;
 }
 
 export interface DuplicateMember {
@@ -144,8 +226,38 @@ export const api = {
     request<{ contacts: Contact[]; total: number }>(
       `/contacts?q=${encodeURIComponent(q ?? '')}&limit=${limit}&offset=${offset}`,
     ),
-  lookupNumber: (number: string) =>
-    request<LookupResult>(`/contacts/lookup?number=${encodeURIComponent(number)}`),
+  lookupNumber: (number: string, provider?: CallerIdProviderId) =>
+    request<LookupResult>(
+      `/contacts/lookup?number=${encodeURIComponent(number)}${
+        provider ? `&provider=${encodeURIComponent(provider)}` : ''
+      }`,
+    ),
+
+  callerIdStatus: () => request<CallerIdStatus>('/callerid/status'),
+  callerIdLookup: (provider: ExternalProviderId, number: string) =>
+    request<ExternalLookup>(
+      `/callerid/lookup?number=${encodeURIComponent(number)}&provider=${encodeURIComponent(provider)}`,
+    ),
+  setCallerIdProvider: (provider: CallerIdProviderId) =>
+    request<CallerIdStatus>('/callerid/settings', {
+      method: 'POST',
+      body: JSON.stringify({ provider }),
+    }),
+  requestCallerIdOtp: (provider: ExternalProviderId, phoneNumber: string) =>
+    request<OtpRequestResponse>(`/callerid/${provider}/otp/request`, {
+      method: 'POST',
+      body: JSON.stringify({ phoneNumber }),
+    }),
+  verifyCallerIdOtp: (provider: ExternalProviderId, otp: string) =>
+    request<OtpVerifyResponse>(`/callerid/${provider}/otp/verify`, {
+      method: 'POST',
+      body: JSON.stringify({ otp }),
+    }),
+  logoutCallerId: (provider: ExternalProviderId) =>
+    request<CallerIdStatus>(`/callerid/${provider}/logout`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
   duplicates: () => request<DuplicatesResponse>('/duplicates'),
   getContact: (gId: string) => request<ContactWithNotes>(`/contacts/${encodeURIComponent(gId)}`),
   deleteContact: (gId: string) =>

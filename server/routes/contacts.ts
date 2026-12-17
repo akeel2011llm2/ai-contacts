@@ -7,6 +7,9 @@ import { contactsToXlsx, xlsxFilename } from '../xlsx.js';
 import { isConnected } from '../google/auth.js';
 import { deleteGoogleContact } from '../google/peopleApi.js';
 import { invalidateVectorCache } from '../ai/embed.js';
+import { externalLookup, resolveLookupProvider } from '../callerid/service.js';
+import { isExternalProvider } from '../callerid/store.js';
+import type { CallerIdProviderId } from '../callerid/types.js';
 
 function safeFilename(base: string, fallback: string): string {
   const clean = base.replace(/[^\w.-]+/g, '_').slice(0, 60) || fallback;
@@ -21,11 +24,31 @@ export default function contactRoutes(app: FastifyInstance) {
     return listContacts({ q, limit, offset });
   });
 
-  /** Reverse number lookup: type an (unknown) phone number, get the owners. */
+  /**
+   * Reverse number lookup: type an (unknown) phone number, get the owners.
+   * Uses the saved identifier (or ?provider=local|benojir|truecallerjs).
+   * Local contact matches are always returned; an external caller-ID result
+   * is added as `external` when a Truecaller provider is selected.
+   */
   app.get('/contacts/lookup', async (req, reply) => {
-    const number = String((req.query as Record<string, string>)?.number ?? '').trim();
+    const q = req.query as Record<string, string>;
+    const number = String(q?.number ?? '').trim();
     if (!number) return reply.code(400).send({ error: 'number is required' });
-    return lookupByNumber(number);
+
+    let provider: CallerIdProviderId;
+    try {
+      provider = resolveLookupProvider(q?.provider);
+    } catch (e) {
+      return reply.code(400).send({ error: (e as Error).message });
+    }
+
+    const local = lookupByNumber(number);
+    if (!isExternalProvider(provider)) {
+      return { number, provider, matches: local.matches };
+    }
+
+    const external = await externalLookup(provider, number);
+    return { number, provider, matches: local.matches, external };
   });
 
   /** vCard export — all contacts, or a subset via ?ids=g1,g2 */

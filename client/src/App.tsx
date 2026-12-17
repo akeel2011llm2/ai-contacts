@@ -3,8 +3,12 @@ import {
   api,
   type AiStatusPayload,
   type AuthStatus,
+  type CallerIdProviderId,
+  type CallerIdStatus,
   type Contact,
   type ContactWithNotes,
+  type ExternalLookup,
+  type ExternalProviderId,
   type LookupResult,
   type MePayload,
 } from './lib/api';
@@ -23,6 +27,8 @@ import {
 } from './components/AccessScreens';
 import { Onboarding } from './components/Onboarding';
 import { AdminUsers } from './components/AdminUsers';
+import { CallerIdPanel } from './components/CallerIdPanel';
+import { CallerIdSettingsModal } from './components/CallerIdSettingsModal';
 import { Icon } from './components/Icon';
 
 export function App() {
@@ -45,6 +51,15 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
   const [lookup, setLookup] = useState<LookupResult | null>(null);
+  const [externalLookup, setExternalLookup] = useState<ExternalLookup | null>(null);
+  const [lookupLoading, setLookupLoading] = useState(false);
+  const [lookupError, setLookupError] = useState<string | null>(null);
+  const [externalLoading, setExternalLoading] = useState(false);
+  const [externalError, setExternalError] = useState<string | null>(null);
+  const [callerId, setCallerId] = useState<CallerIdStatus | null>(null);
+  const [callerIdRevision, setCallerIdRevision] = useState(0);
+  const [showCallerId, setShowCallerId] = useState(false);
+  const [callerIdFocus, setCallerIdFocus] = useState<ExternalProviderId | undefined>(undefined);
   const [pendingCount, setPendingCount] = useState(0);
   const [showAdmin, setShowAdmin] = useState(false);
   const [showAccount, setShowAccount] = useState(false);
@@ -102,6 +117,38 @@ export function App() {
     }
   }, []);
 
+  const refreshCallerId = useCallback(async () => {
+    try {
+      const status = await api.callerIdStatus();
+      setCallerId(status);
+      return status;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const applyCallerIdStatus = useCallback((next: CallerIdStatus) => {
+    setCallerId(next);
+    // Re-run any active number lookup when connection state changes.
+    setCallerIdRevision((v) => v + 1);
+  }, []);
+
+  const handleSelectProvider = useCallback(
+    async (provider: CallerIdProviderId) => {
+      try {
+        const next = await api.setCallerIdProvider(provider);
+        applyCallerIdStatus(next);
+        const label = next.providers.find((p) => p.id === provider)?.label ?? provider;
+        toast(`Caller ID provider: ${label}`);
+        return next;
+      } catch (e) {
+        toast((e as Error).message);
+        return null;
+      }
+    },
+    [applyCallerIdStatus],
+  );
+
   useEffect(() => {
     return () => {
       if (connectPoll.current) window.clearInterval(connectPoll.current);
@@ -116,7 +163,7 @@ export function App() {
     if (!approved || !me) return;
     let cancelled = false;
     (async () => {
-      await Promise.all([refreshAuth(), refreshSyncStatus(), refreshAi()]);
+      await Promise.all([refreshAuth(), refreshSyncStatus(), refreshAi(), refreshCallerId()]);
       if (isAdmin) void refreshPending();
       if (cancelled) return;
       const onboardKey = `ai-contacts:onboarded:${me.email.toLowerCase()}`;
@@ -138,7 +185,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [approved, me, isAdmin, refreshAuth, refreshSyncStatus, refreshAi, refreshPending]);
+  }, [approved, me, isAdmin, refreshAuth, refreshSyncStatus, refreshAi, refreshCallerId, refreshPending]);
 
   const loadContacts = useCallback(async (q: string) => {
     try {
@@ -167,22 +214,36 @@ export function App() {
     return () => window.clearInterval(t);
   }, [approved, ai, refreshAi, refreshSyncStatus]);
 
-  // Reverse number lookup: when the query looks like a phone number, find its owner(s).
+  // Reverse number lookup. Local saved-contact matches run immediately; when a
+  // Truecaller identifier is selected, external Caller ID runs separately after
+  // a longer debounce so local results never wait on the network.
   const numberLike = query.replace(/\D+/g, '').length >= 5;
+  const selectedProvider = callerId?.selected;
+
   useEffect(() => {
     if (!numberLike) {
       setLookup(null);
+      setLookupLoading(false);
+      setLookupError(null);
       return;
     }
     let cancelled = false;
+    setLookup(null);
+    setLookupError(null);
+    setLookupLoading(true);
     const t = setTimeout(() => {
       api
         .lookupNumber(query.trim())
         .then((res) => {
           if (!cancelled) setLookup(res);
         })
-        .catch(() => {
-          if (!cancelled) setLookup(null);
+        .catch((e) => {
+          if (cancelled) return;
+          setLookup(null);
+          setLookupError((e as Error).message);
+        })
+        .finally(() => {
+          if (!cancelled) setLookupLoading(false);
         });
     }, 250);
     return () => {
@@ -190,6 +251,43 @@ export function App() {
       clearTimeout(t);
     };
   }, [query, numberLike]);
+
+  const externalProvider =
+    selectedProvider === 'benojir' || selectedProvider === 'truecallerjs'
+      ? selectedProvider
+      : null;
+
+  useEffect(() => {
+    if (!numberLike || !externalProvider) {
+      setExternalLookup(null);
+      setExternalLoading(false);
+      setExternalError(null);
+      return;
+    }
+    let cancelled = false;
+    setExternalLookup(null);
+    setExternalError(null);
+    setExternalLoading(true);
+    const t = setTimeout(() => {
+      api
+        .callerIdLookup(externalProvider, query.trim())
+        .then((res) => {
+          if (!cancelled) setExternalLookup(res);
+        })
+        .catch((e) => {
+          if (cancelled) return;
+          setExternalLookup(null);
+          setExternalError((e as Error).message);
+        })
+        .finally(() => {
+          if (!cancelled) setExternalLoading(false);
+        });
+    }, 700);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [query, numberLike, externalProvider, callerIdRevision]);
 
   const scrollTop = () => {
     window.requestAnimationFrame(() => {
@@ -469,6 +567,7 @@ export function App() {
           void refreshAuth();
           void refreshSyncStatus();
           void refreshAi();
+          void refreshCallerId();
           void loadContacts(query);
           scrollTop();
         }}
@@ -477,10 +576,14 @@ export function App() {
   }
 
   // ── Shared contacts list data ──────────────────────────────────────────────
-  const showLookup = numberLike && lookup;
-  const shownContacts = showLookup ? lookup.matches : contacts;
+  const lookupDigits = query.replace(/\D+/g, '');
+  const showLookup = numberLike;
+  const lookupMatches = lookup?.matches ?? [];
+  const shownContacts = showLookup ? lookupMatches : contacts;
   const lookupLabel = showLookup
-    ? `${lookup.matches.length} match${lookup.matches.length === 1 ? '' : 'es'} for “${query.replace(/\D+/g, '')}”`
+    ? lookupLoading
+      ? `Searching for “${lookupDigits}”…`
+      : `${lookupMatches.length} match${lookupMatches.length === 1 ? '' : 'es'} for “${lookupDigits}”`
     : '';
 
   const listEmpty = !connected ? (
@@ -491,13 +594,41 @@ export function App() {
     <EmptyHint title="No matches" body={`Nothing found for “${query}”.`} />
   );
 
-  const lookupEmpty = (
-    <EmptyHint title="No match" body={`No contact has a number matching “${query.trim()}”. Try more digits.`} />
+  const lookupEmpty = lookupLoading ? (
+    <EmptyHint title="Looking up…" body="Checking your saved contacts for this number." />
+  ) : lookupError ? (
+    <EmptyHint title="Lookup failed" body={lookupError} />
+  ) : (
+    <EmptyHint title="No local match" body={`No contact has a number matching “${query.trim()}”. Try more digits.`} />
   );
 
   const aiTotal = ai?.totalContacts ?? total;
   const aiEmbedded = ai?.embedded ?? 0;
   const indexed = aiTotal > 0 && aiEmbedded >= aiTotal;
+
+  const openCallerIdSettings = (provider?: ExternalProviderId) => {
+    setCallerIdFocus(provider);
+    setShowCallerId(true);
+    if (!callerId) void refreshCallerId();
+  };
+
+  const currentCallerLabel =
+    callerId?.selected === 'benojir'
+      ? 'Truecaller Lite'
+      : callerId?.selected === 'truecallerjs'
+        ? 'TruecallerJS'
+        : 'My contacts';
+
+  const callerIdPanel = (
+    <CallerIdPanel
+      status={callerId}
+      external={externalLookup}
+      loading={Boolean(externalProvider) && externalLoading}
+      error={externalError}
+      onSelect={(provider) => void handleSelectProvider(provider)}
+      onOpenSettings={openCallerIdSettings}
+    />
+  );
 
   // ── Desktop sidebar ────────────────────────────────────────────────────────
   const sidebar = (
@@ -582,6 +713,8 @@ export function App() {
         </label>
       </div>
 
+      {showLookup && <div className="callerid-mobile-wrap">{callerIdPanel}</div>}
+
       <section className={`card contacts-list-card ${selectionMode ? 'is-selecting' : ''}`}>
         {showLookup && <p className="contacts-count">{lookupLabel}</p>}
         <ContactList
@@ -633,7 +766,20 @@ export function App() {
       />
     );
   } else if (isDesktop) {
-    sheetContent = (
+    sheetContent = numberLike ? (
+      <>
+        <div className="page-head is-fresh">
+          <span className="eyebrow">Reverse lookup</span>
+          <h1 className="page-title">Caller ID</h1>
+          <p className="page-sub">
+            {lookupLoading
+              ? `Looking up ${lookupDigits}…`
+              : `Results for ${lookupDigits}. Saved-contact matches are listed in the sidebar.`}
+          </p>
+        </div>
+        <div className="sheet-stack">{callerIdPanel}</div>
+      </>
+    ) : (
       <ContactsOverview
         total={total}
         aiEmbedded={aiEmbedded}
@@ -731,10 +877,15 @@ export function App() {
           ai={ai}
           lastSyncAt={lastSyncAt}
           syncing={syncing}
+          callerIdLabel={currentCallerLabel}
           onClose={() => setShowAccount(false)}
           onOpenAdmin={() => {
             setShowAccount(false);
             setShowAdmin(true);
+          }}
+          onOpenCallerId={() => {
+            setShowAccount(false);
+            openCallerIdSettings();
           }}
           onOpenSetup={() => {
             setShowAccount(false);
@@ -745,6 +896,19 @@ export function App() {
           onDisconnect={() => void handleDisconnect()}
           onExportAll={() => void handleExportAll()}
           onExportExcel={() => void handleExportExcel()}
+        />
+      )}
+
+      {showCallerId && (
+        <CallerIdSettingsModal
+          status={callerId}
+          initialProvider={callerIdFocus}
+          onClose={() => {
+            setShowCallerId(false);
+            setCallerIdFocus(undefined);
+          }}
+          onStatusChange={applyCallerIdStatus}
+          onSelectProvider={handleSelectProvider}
         />
       )}
 

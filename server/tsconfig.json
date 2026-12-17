@@ -14,5 +14,5 @@
     "declaration": false,
     "sourceMap": true
   },
-  "include": ["*.ts", "db/*.ts", "google/*.ts", "ai/*.ts", "routes/*.ts"]
+  "include": ["*.ts", "db/*.ts", "google/*.ts", "ai/*.ts", "callerid/*.ts", "routes/*.ts"]
 }
