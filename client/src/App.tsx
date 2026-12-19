@@ -12,6 +12,7 @@ import {
   type LookupResult,
   type MePayload,
   type RecentSearch,
+  type ViewedNumber,
 } from './lib/api';
 import { contactLabel, toast, useLayoutMode, type Tab } from './lib/ui';
 import { TopBar } from './components/TopBar';
@@ -59,7 +60,8 @@ export function App() {
   const [externalLoading, setExternalLoading] = useState(false);
   const [externalError, setExternalError] = useState<string | null>(null);
   const [callerId, setCallerId] = useState<CallerIdStatus | null>(null);
-  const [recent, setRecent] = useState<RecentSearch[]>([]);
+  const [recentSearched, setRecentSearched] = useState<RecentSearch[]>([]);
+  const [recentViewed, setRecentViewed] = useState<ViewedNumber[]>([]);
   const [callerIdRevision, setCallerIdRevision] = useState(0);
   const [showCallerId, setShowCallerId] = useState(false);
   const [callerIdFocus, setCallerIdFocus] = useState<ExternalProviderId | undefined>(undefined);
@@ -133,11 +135,29 @@ export function App() {
   const refreshRecent = useCallback(async () => {
     try {
       const res = await api.callerIdRecent();
-      setRecent(res.entries);
+      setRecentSearched(res.searched);
+      setRecentViewed(res.viewed);
     } catch {
       /* non-fatal */
     }
   }, []);
+
+  const recordViewed = useCallback(
+    async (input: {
+      number: string;
+      name?: string | null;
+      contactId?: string | null;
+      source: 'explored' | 'dialed';
+    }) => {
+      try {
+        const res = await api.recordViewedNumber(input);
+        setRecentViewed(res.entries);
+      } catch {
+        /* non-fatal */
+      }
+    },
+    [],
+  );
 
   const applyCallerIdStatus = useCallback((next: CallerIdStatus) => {
     setCallerId(next);
@@ -184,11 +204,30 @@ export function App() {
     return () => window.clearTimeout(t);
   }, [lookup, externalLookup, approved, refreshRecent]);
 
-  const handleClearRecent = async () => {
+  // Track numbers the user taps to dial (tel: links in contacts and caller ID).
+  useEffect(() => {
+    if (!approved) return;
+    const onClick = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      const anchor = target?.closest?.('a[href^="tel:"]') as HTMLAnchorElement | null;
+      if (!anchor) return;
+      const href = anchor.getAttribute('href') ?? '';
+      const number = decodeURIComponent(href.slice(4)).trim();
+      if (!number) return;
+      const holder = anchor.closest('[data-contact-name]') as HTMLElement | null;
+      const name = holder?.getAttribute('data-contact-name')?.trim() || null;
+      void recordViewed({ number, name, source: 'dialed' });
+    };
+    document.addEventListener('click', onClick);
+    return () => document.removeEventListener('click', onClick);
+  }, [approved, recordViewed]);
+
+  const handleClearRecent = async (kind: 'searched' | 'viewed') => {
     try {
-      await api.clearCallerIdRecent();
-      setRecent([]);
-      toast('Recent searches cleared');
+      await api.clearCallerIdRecent(kind);
+      if (kind === 'searched') setRecentSearched([]);
+      else setRecentViewed([]);
+      toast(kind === 'searched' ? 'Recent searches cleared' : 'Viewed numbers cleared');
     } catch (e) {
       toast((e as Error).message);
     }
@@ -358,12 +397,21 @@ export function App() {
     if (tab !== 'contacts') setTab('contacts');
   };
 
-  const openContact = async (gId: string) => {
+  const openContact = async (gId: string, options: { recordView?: boolean } = {}) => {
     try {
       const c = await api.getContact(gId);
       setSelected(c);
       setTab('contacts');
       scrollTop();
+      const primaryPhone = c.phones[0]?.value?.trim();
+      if (options.recordView !== false && primaryPhone) {
+        void recordViewed({
+          number: primaryPhone,
+          name: c.name,
+          contactId: c.g_id,
+          source: 'explored',
+        });
+      }
     } catch (e) {
       setError((e as Error).message);
     }
@@ -444,7 +492,7 @@ export function App() {
   };
 
   const notesChanged = () => {
-    if (selected) void openContact(selected.g_id);
+    if (selected) void openContact(selected.g_id, { recordView: false });
   };
 
   const handleSync = async () => {
@@ -668,9 +716,10 @@ export function App() {
 
   const recentCard = (
     <RecentLookups
-      entries={recent}
+      searched={recentSearched}
+      viewed={recentViewed}
       onPick={(number) => handleQueryChange(number)}
-      onClear={() => void handleClearRecent()}
+      onClear={(kind) => void handleClearRecent(kind)}
     />
   );
 
@@ -757,11 +806,13 @@ export function App() {
         </label>
       </div>
 
-      {showLookup && (
+      {showLookup ? (
         <div className="callerid-mobile-wrap">
           {callerIdPanel}
           {recentCard}
         </div>
+      ) : (
+        <div className="recent-mobile">{recentCard}</div>
       )}
 
       <section className={`card contacts-list-card ${selectionMode ? 'is-selecting' : ''}`}>
@@ -776,8 +827,6 @@ export function App() {
           onToggleSelect={toggleSelect}
         />
       </section>
-
-      {!showLookup && recent.length > 0 && <div className="recent-mobile">{recentCard}</div>}
     </>
   );
 

@@ -1,11 +1,14 @@
-import type { RecentSearch } from '../lib/api';
+import { useState } from 'react';
+import type { RecentSearch, ViewedNumber } from '../lib/api';
 import { Icon } from './Icon';
 
+type Mode = 'searched' | 'viewed';
+
 interface Props {
-  entries: RecentSearch[];
+  searched: RecentSearch[];
+  viewed: ViewedNumber[];
   onPick: (number: string) => void;
-  onClear: () => void;
-  compact?: boolean;
+  onClear: (mode: Mode) => void;
 }
 
 function outcome(entry: RecentSearch): { label: string; tone: 'ok' | 'warn' | 'muted' } {
@@ -49,62 +52,136 @@ function timeAgo(iso: string): string {
   return new Date(t).toLocaleDateString();
 }
 
-export function RecentLookups({ entries, onPick, onClear, compact = false }: Props) {
+export function RecentLookups({ searched, viewed, onPick, onClear }: Props) {
+  const [mode, setMode] = useState<Mode>('searched');
+  const entries = mode === 'searched' ? searched : viewed;
+
   return (
-    <section
-      className={`card recent-card${compact ? ' is-compact' : ''}`}
-      aria-label="Recent searches"
-    >
+    <section className="card recent-card" aria-label="Recent numbers">
       <div className="recent-card__head">
         <div>
           <span className="eyebrow">Recent</span>
-          <h2 className="section-title">Last 15 searches</h2>
+          <h2 className="section-title">Last 15 numbers</h2>
         </div>
         {entries.length > 0 && (
-          <button type="button" className="btn-ghost btn-sm" onClick={onClear}>
+          <button type="button" className="btn-ghost btn-sm" onClick={() => onClear(mode)}>
             <Icon name="trash" /> Clear
           </button>
         )}
       </div>
 
-      {entries.length === 0 ? (
-        <p className="recent-empty">
-          No searches yet. Type a phone number to look up who owns it — your last 15 lookups
-          will appear here.
-        </p>
-      ) : (
-        <ul className="recent-list">
-          {entries.map((entry) => {
-            const result = outcome(entry);
-            return (
+      <div className="recent-tabs" role="tablist" aria-label="Recent number lists">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === 'searched'}
+          className={`recent-tab${mode === 'searched' ? ' is-active' : ''}`}
+          onClick={() => setMode('searched')}
+        >
+          Searched
+          <span className="recent-tab__count">{searched.length}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === 'viewed'}
+          className={`recent-tab${mode === 'viewed' ? ' is-active' : ''}`}
+          onClick={() => setMode('viewed')}
+        >
+          Viewed
+          <span className="recent-tab__count">{viewed.length}</span>
+        </button>
+      </div>
+
+      {mode === 'searched' &&
+        (searched.length === 0 ? (
+          <p className="recent-empty">
+            No searches yet. Type a phone number to look up who owns it — your last 15 searches
+            will appear here.
+          </p>
+        ) : (
+          <ul className="recent-list">
+            {searched.map((entry) => {
+              const result = outcome(entry);
+              return (
+                <li key={entry.id}>
+                  <button
+                    type="button"
+                    className="recent-item"
+                    onClick={() => onPick(entry.number)}
+                    title={`Search ${entry.number} again`}
+                  >
+                    <span className="recent-item__icon" aria-hidden="true">
+                      <Icon name="clock" />
+                    </span>
+                    <span className="recent-item__body">
+                      <span className="recent-item__number">{entry.number}</span>
+                      <span className={`recent-item__outcome is-${result.tone}`}>
+                        {result.label}
+                      </span>
+                      <span className="recent-item__meta">
+                        <span className="recent-provider">{entry.providerLabel}</span>
+                        {entry.localMatchCount > 0 && entry.provider !== 'local' && (
+                          <span className="recent-provider">My contacts</span>
+                        )}
+                        {entry.externalSpam && (
+                          <span className="status-pill callerid-spam">Spam</span>
+                        )}
+                        <span className="recent-item__time">
+                          <time
+                            dateTime={entry.at}
+                            title={new Date(entry.at).toLocaleString()}
+                          >
+                            {timeAgo(entry.at)}
+                          </time>
+                        </span>
+                      </span>
+                    </span>
+                    <span className="recent-item__go" aria-hidden="true">
+                      <Icon name="chev" />
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        ))}
+
+      {mode === 'viewed' &&
+        (viewed.length === 0 ? (
+          <p className="recent-empty">
+            No viewed numbers yet. Open a contact or tap a phone number to dial — numbers you
+            explore or dial will appear here.
+          </p>
+        ) : (
+          <ul className="recent-list">
+            {viewed.map((entry) => (
               <li key={entry.id}>
                 <button
                   type="button"
                   className="recent-item"
                   onClick={() => onPick(entry.number)}
-                  title={`Search ${entry.number} again`}
+                  title={`Search ${entry.number}`}
                 >
-                  <span className="recent-item__icon" aria-hidden="true">
-                    <Icon name="clock" />
+                  <span
+                    className={`recent-item__icon is-${entry.source}`}
+                    aria-hidden="true"
+                  >
+                    <Icon name={entry.source === 'dialed' ? 'phone' : 'user'} />
                   </span>
                   <span className="recent-item__body">
                     <span className="recent-item__number">{entry.number}</span>
-                    <span className={`recent-item__outcome is-${result.tone}`}>
-                      {result.label}
+                    <span
+                      className={`recent-item__outcome${entry.name ? ' is-ok' : ' is-muted'}`}
+                    >
+                      {entry.name ?? 'Unknown name'}
                     </span>
                     <span className="recent-item__meta">
-                      <span className="recent-provider">{entry.providerLabel}</span>
-                      {entry.localMatchCount > 0 && entry.provider !== 'local' && (
-                        <span className="recent-provider">My contacts</span>
-                      )}
-                      {entry.externalSpam && (
-                        <span className="status-pill callerid-spam">Spam</span>
-                      )}
+                      <span className={`recent-source is-${entry.source}`}>
+                        {entry.source === 'dialed' ? 'Dialed' : 'Explored'}
+                      </span>
                       <span className="recent-item__time">
-                        <time
-                          dateTime={entry.at}
-                          title={new Date(entry.at).toLocaleString()}
-                        >
+                        <time dateTime={entry.at} title={new Date(entry.at).toLocaleString()}>
                           {timeAgo(entry.at)}
                         </time>
                       </span>
@@ -115,10 +192,9 @@ export function RecentLookups({ entries, onPick, onClear, compact = false }: Pro
                   </span>
                 </button>
               </li>
-            );
-          })}
-        </ul>
-      )}
+            ))}
+          </ul>
+        ))}
     </section>
   );
 }

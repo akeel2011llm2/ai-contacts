@@ -223,7 +223,11 @@ function IdentityCard({
   const source = providerSourceLabel(sourceUrl);
 
   return (
-    <article className="callerid-card" aria-label="Caller ID result">
+    <article
+      className="callerid-card"
+      aria-label="Caller ID result"
+      data-contact-name={displayName}
+    >
       <div className="callerid-card__hero">
         <Avatar name={displayName} photo={identity.photoUrl} size={54} active />
         <div className="callerid-card__body">

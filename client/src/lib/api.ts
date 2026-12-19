@@ -147,6 +147,20 @@ export interface RecentSearch {
   externalError: string | null;
 }
 
+export interface ViewedNumber {
+  id: string;
+  number: string;
+  name: string | null;
+  contactId: string | null;
+  source: 'explored' | 'dialed';
+  at: string;
+}
+
+export interface RecentPayload {
+  searched: RecentSearch[];
+  viewed: ViewedNumber[];
+}
+
 export interface OtpRequestResponse {
   ok: boolean;
   alreadyLoggedIn?: boolean;
@@ -248,9 +262,21 @@ export const api = {
     ),
 
   callerIdStatus: () => request<CallerIdStatus>('/callerid/status'),
-  callerIdRecent: () => request<{ entries: RecentSearch[] }>('/callerid/recent'),
-  clearCallerIdRecent: () =>
-    request<{ ok: boolean }>('/callerid/recent', { method: 'DELETE' }),
+  callerIdRecent: () => request<RecentPayload>('/callerid/recent'),
+  clearCallerIdRecent: (kind?: 'searched' | 'viewed') =>
+    request<{ ok: boolean }>(`/callerid/recent${kind ? `?kind=${kind}` : ''}`, {
+      method: 'DELETE',
+    }),
+  recordViewedNumber: (input: {
+    number: string;
+    name?: string | null;
+    contactId?: string | null;
+    source: 'explored' | 'dialed';
+  }) =>
+    request<{ entries: ViewedNumber[] }>('/callerid/viewed', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
   callerIdLookup: (provider: ExternalProviderId, number: string) =>
     request<ExternalLookup>(
       `/callerid/lookup?number=${encodeURIComponent(number)}&provider=${encodeURIComponent(provider)}`,

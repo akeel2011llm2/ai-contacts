@@ -87,8 +87,9 @@ NODE_ENV=production npm start
 | POST | `/api/callerid/:provider/otp/request` | send a Truecaller login OTP `{phoneNumber}` |
 | POST | `/api/callerid/:provider/otp/verify` | verify the OTP `{otp}` and store the session token |
 | POST | `/api/callerid/:provider/logout` | forget the stored session token for that provider |
-| GET | `/api/callerid/recent` | last 15 searches for the current user |
-| DELETE | `/api/callerid/recent` | clear the current user's recent searches |
+| GET | `/api/callerid/recent` | last 15 searched and last 15 viewed/dialed numbers for the current user |
+| DELETE | `/api/callerid/recent` | clear recent lists: `?kind=searched` or `?kind=viewed` (omit to clear both) |
+| POST | `/api/callerid/viewed` | record an explored or dialed number `{number, name?, contactId?, source}` |
 
 ## Caller ID providers
 
@@ -115,10 +116,15 @@ stored only in that user's private SQLite settings.
   default.
 - External matches are cached in memory for 10 minutes per user/provider/number
   and the UI debounces external lookups (~700 ms) to reduce rate limiting.
-- The **Recent** section shows the last 15 number searches (number, result,
-  provider and time) and lets you re-run a search with one click. Recent
-  searches are stored per user in that user's private SQLite settings and can
-  be cleared from the section.
+- The **Recent** section is always shown on the main screen (desktop overview
+  and mobile home, plus number-search views) with two tabs:
+  - **Searched** — the last 15 numbers looked up (number, result, provider and
+    time); click an entry to run the lookup again.
+  - **Viewed** — the last 15 numbers explored (contact opened) or dialed (tap a
+    `tel:` phone link), with the contact name and action shown; click an entry
+    to look the number up.
+  Recent lists are stored per user in that user's private SQLite settings, are
+  capped at 15 entries each, and each tab has its own Clear button.
 - These providers use Truecaller's **unofficial** mobile API (or open-source
   clients built on it). They are not affiliated with Truecaller, may be
   rate-limited or blocked, and can change without notice. Only use them with

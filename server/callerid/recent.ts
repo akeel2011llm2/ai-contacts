@@ -1,10 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { getSetting, setSetting } from '../db/db.js';
+import { lookupByNumber } from '../db/lookup.js';
 import type { CallerIdProviderId, ExternalLookup } from './types.js';
 
 /** How many search entries are kept per user. */
 export const RECENT_LIMIT = 15;
 const RECENT_KEY = 'callerid_recent';
+/** How many explored/dialed numbers are kept per user. */
+export const VIEWED_LIMIT = 15;
+const VIEWED_KEY = 'callerid_viewed';
 /** Typing a number fires several lookups; collapse prefixes within this window. */
 const PREFIX_MERGE_WINDOW_MS = 60 * 1000;
 /** Keep an external result that landed moments before the local one. */
@@ -28,6 +32,18 @@ export interface RecentSearch {
   externalName: string | null;
   externalSpam: boolean | null;
   externalError: string | null;
+}
+
+export type ViewedSource = 'explored' | 'dialed';
+
+/** A number the user opened (contact details) or tapped to dial. */
+export interface ViewedNumber {
+  id: string;
+  number: string;
+  name: string | null;
+  contactId: string | null;
+  source: ViewedSource;
+  at: string;
 }
 
 function digitsOf(value: string): string {
@@ -73,6 +89,72 @@ export function getRecentSearches(): RecentSearch[] {
 
 export function clearRecentSearches(): void {
   setSetting(RECENT_KEY, '[]');
+}
+
+/** Last 15 explored/dialed numbers for the current user, newest first. */
+export function getViewedNumbers(): ViewedNumber[] {
+  const raw = getSetting(VIEWED_KEY);
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (entry): entry is ViewedNumber =>
+          Boolean(entry) &&
+          typeof entry === 'object' &&
+          typeof (entry as ViewedNumber).number === 'string' &&
+          typeof (entry as ViewedNumber).at === 'string',
+      )
+      .slice(0, VIEWED_LIMIT);
+  } catch {
+    return [];
+  }
+}
+
+export function clearViewedNumbers(): void {
+  setSetting(VIEWED_KEY, '[]');
+}
+
+/**
+ * Record a number the user explored or dialed. Same-number entries move to the
+ * top; the most recent action (explored/dialed) is shown.
+ */
+export function recordViewedNumber(input: {
+  number: string;
+  name?: string | null;
+  contactId?: string | null;
+  source?: ViewedSource;
+}): ViewedNumber[] {
+  const cleanNumber = input.number.trim();
+  const digits = digitsOf(cleanNumber);
+  if (digits.length < 3) return getViewedNumbers();
+
+  const list = getViewedNumbers();
+  const at = new Date().toISOString();
+  const source: ViewedSource = input.source === 'dialed' ? 'dialed' : 'explored';
+  const index = list.findIndex((e) => digitsOf(e.number) === digits);
+  const prev = index !== -1 ? list[index] : null;
+  if (prev) list.splice(index, 1);
+
+  const name =
+    (input.name?.trim() || prev?.name || lookupByNumber(cleanNumber).matches.find((m) => m.name)?.name) ??
+    null;
+
+  const entry: ViewedNumber = {
+    id: prev?.id ?? randomUUID(),
+    number:
+      prev && prev.number.length > cleanNumber.length ? prev.number : cleanNumber,
+    name,
+    contactId: input.contactId?.trim() || prev?.contactId || null,
+    source,
+    at,
+  };
+
+  list.unshift(entry);
+  if (list.length > VIEWED_LIMIT) list.length = VIEWED_LIMIT;
+  setSetting(VIEWED_KEY, JSON.stringify(list));
+  return list;
 }
 
 function mutateRecent(

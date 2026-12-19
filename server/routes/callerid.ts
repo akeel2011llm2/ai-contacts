@@ -10,7 +10,14 @@ import {
   verifyCallerIdOtp,
 } from '../callerid/service.js';
 import { isExternalProvider } from '../callerid/store.js';
-import { clearRecentSearches, getRecentSearches, recordExternalSearch } from '../callerid/recent.js';
+import {
+  clearRecentSearches,
+  clearViewedNumbers,
+  getRecentSearches,
+  getViewedNumbers,
+  recordExternalSearch,
+  recordViewedNumber,
+} from '../callerid/recent.js';
 
 function errorMessage(e: unknown): string {
   return e instanceof Error ? e.message : 'Caller ID request failed';
@@ -49,13 +56,42 @@ export default function callerIdRoutes(app: FastifyInstance) {
     return result;
   });
 
-  /** The current user's last 15 reverse-number searches. */
-  app.get('/callerid/recent', async () => ({ entries: getRecentSearches() }));
+  /** The current user's last 15 searched and last 15 viewed/dialed numbers. */
+  app.get('/callerid/recent', async () => ({
+    searched: getRecentSearches(),
+    viewed: getViewedNumbers(),
+  }));
 
-  /** Forget the current user's recent searches. */
-  app.delete('/callerid/recent', async () => {
-    clearRecentSearches();
+  /** Forget recent searches/viewed numbers: ?kind=searched|viewed (or both). */
+  app.delete('/callerid/recent', async (req) => {
+    const q = (req.query ?? {}) as Record<string, string>;
+    const kind = String(q?.kind ?? '').trim().toLowerCase();
+    if (kind === 'searched') clearRecentSearches();
+    else if (kind === 'viewed') clearViewedNumbers();
+    else {
+      clearRecentSearches();
+      clearViewedNumbers();
+    }
     return { ok: true };
+  });
+
+  /** Record a number the user explored (opened) or dialed (tel: link). */
+  app.post('/callerid/viewed', async (req, reply) => {
+    const body = (req.body ?? {}) as {
+      number?: unknown;
+      name?: unknown;
+      contactId?: unknown;
+      source?: unknown;
+    };
+    const number = typeof body.number === 'string' ? body.number.trim() : '';
+    if (!number) return reply.code(400).send({ error: 'number is required' });
+    const entries = recordViewedNumber({
+      number,
+      name: typeof body.name === 'string' ? body.name : null,
+      contactId: typeof body.contactId === 'string' ? body.contactId : null,
+      source: body.source === 'dialed' ? 'dialed' : 'explored',
+    });
+    return { entries };
   });
 
   /** Start Truecaller OTP login (phone number in international format). */

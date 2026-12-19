@@ -83,7 +83,7 @@ export function ContactDetail({ contact, onChange, onDelete, showBack = false, o
             <Icon name="back" /> All contacts
           </button>
         )}
-        <div className="contact-hero">
+        <div className="contact-hero" data-contact-name={title}>
           <Avatar name={title} photo={contact.photo_url} size={58} active />
           <div className="contact-hero__meta">
             <h1 className="page-title">{title}</h1>
@@ -132,7 +132,7 @@ export function ContactDetail({ contact, onChange, onDelete, showBack = false, o
               {contact.phones.length + contact.emails.length + orgs.length} saved
             </span>
           </div>
-          <div className="detail-grid">
+          <div className="detail-grid" data-contact-name={title}>
             <FieldRow
               label="Phone"
               items={contact.phones}
