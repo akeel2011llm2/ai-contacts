@@ -1,3 +1,4 @@
+import { useCollapsed } from '../lib/ui';
 import type {
   CallerIdProviderId,
   CallerIdStatus,
@@ -34,23 +35,51 @@ export function CallerIdPanel({
   const selected = status?.selected ?? 'local';
   const selectedInfo = status?.providers.find((p) => p.id === selected) ?? null;
   const isExternal = selected === 'benojir' || selected === 'truecallerjs';
+  const [collapsed, toggleCollapsed] = useCollapsed('ui-callerid-collapsed');
 
   return (
-    <section className="card callerid-panel" aria-label="Caller ID lookup">
+    <section
+      className={`card callerid-panel${collapsed ? ' is-collapsed' : ''}`}
+      aria-label="Caller ID lookup"
+    >
       <div className="callerid-panel__head">
-        <div>
+        <div className="callerid-panel__title">
           <span className="eyebrow">Caller ID identifier</span>
           <h2 className="section-title">Who owns this number?</h2>
+          {collapsed && status && (
+            <span className="callerid-panel__summary">
+              {SHORT_LABEL[selected]}
+              {isExternal
+                ? selectedInfo?.connected
+                  ? ' · connected'
+                  : ' · not connected'
+                : ''}
+            </span>
+          )}
         </div>
-        <button
-          type="button"
-          className="btn-ghost btn-sm"
-          onClick={() => onOpenSettings(isExternal ? selected : undefined)}
-        >
-          <Icon name="settings" /> Manage
-        </button>
+        <div className="callerid-panel__actions">
+          <button
+            type="button"
+            className="btn-ghost btn-sm"
+            onClick={() => onOpenSettings(isExternal ? selected : undefined)}
+          >
+            <Icon name="settings" /> Manage
+          </button>
+          <button
+            type="button"
+            className="collapse-btn"
+            onClick={toggleCollapsed}
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? 'Expand Caller ID panel' : 'Collapse Caller ID panel'}
+            title={collapsed ? 'Expand' : 'Collapse'}
+          >
+            <Icon name="chev" />
+          </button>
+        </div>
       </div>
 
+      {!collapsed && (
+        <>
       {status ? (
         <div className="provider-pills" role="radiogroup" aria-label="Identifier provider">
           {status.providers.map((p) => {
@@ -170,6 +199,8 @@ export function CallerIdPanel({
             />
           )}
         </div>
+      )}
+        </>
       )}
     </section>
   );

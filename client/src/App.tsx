@@ -71,6 +71,7 @@ export function App() {
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [selectionMode, setSelectionMode] = useState(false);
   const [selection, setSelection] = useState<Record<string, string | null>>({});
+  const [deletedContactIds, setDeletedContactIds] = useState<Set<string>>(() => new Set());
   const [pendingDelete, setPendingDelete] = useState<DeleteTarget[] | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -457,6 +458,15 @@ export function App() {
     setDeleteError(null);
     try {
       const res = await api.deleteContacts(ids);
+      const failedIds = new Set(res.failed.map((f) => f.gId));
+      const removedIds = ids.filter((id) => !failedIds.has(id));
+      if (removedIds.length > 0) {
+        setDeletedContactIds((prev) => {
+          const next = new Set(prev);
+          for (const id of removedIds) next.add(id);
+          return next;
+        });
+      }
       if (res.deleted === 0 && res.failed.length === 0) {
         setPendingDelete(null);
         cancelSelection();
@@ -473,7 +483,6 @@ export function App() {
         );
       }
       if (res.failed.length > 0) {
-        const failedIds = new Set(res.failed.map((f) => f.gId));
         setPendingDelete((prev) => (prev ? prev.filter((t) => failedIds.has(t.gId)) : null));
         setDeleteError(
           `${res.deleted} deleted, ${res.failed.length} could not be deleted: ${res.failed[0].error}`,
@@ -840,6 +849,12 @@ export function App() {
         status={ai}
         onRefreshStatus={refreshAi}
         onSetStatus={setAi}
+        deletedIds={deletedContactIds}
+        selectionMode={selectionMode}
+        selectedIds={selectedIds}
+        onToggleSelectionMode={selectionMode ? cancelSelection : startSelection}
+        onToggleSelect={toggleSelect}
+        onCancelSelection={cancelSelection}
       />
     );
   } else if (tab === 'duplicates') {
@@ -911,7 +926,7 @@ export function App() {
         </div>
       )}
       {sheetContent}
-      {selectionMode && tab !== 'ai' && (
+      {selectionMode && (
         <SelectionBar
           count={selectedIds.size}
           onCancel={cancelSelection}

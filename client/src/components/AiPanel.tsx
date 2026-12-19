@@ -10,6 +10,12 @@ interface Props {
   status: AiStatusPayload | null;
   onRefreshStatus: () => Promise<void> | void;
   onSetStatus: (status: AiStatusPayload) => void;
+  deletedIds: ReadonlySet<string>;
+  selectionMode: boolean;
+  selectedIds: Set<string>;
+  onToggleSelectionMode: () => void;
+  onToggleSelect: (gId: string, name: string | null) => void;
+  onCancelSelection: () => void;
 }
 
 interface Settings {
@@ -18,7 +24,19 @@ interface Settings {
   embedModel: string;
 }
 
-export function AiPanel({ onOpenContact, selectedId, status, onRefreshStatus, onSetStatus }: Props) {
+export function AiPanel({
+  onOpenContact,
+  selectedId,
+  status,
+  onRefreshStatus,
+  onSetStatus,
+  deletedIds,
+  selectionMode,
+  selectedIds,
+  onToggleSelectionMode,
+  onToggleSelect,
+  onCancelSelection,
+}: Props) {
   const [prompt, setPrompt] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,6 +61,16 @@ export function AiPanel({ onOpenContact, selectedId, status, onRefreshStatus, on
     });
   }, [status]);
 
+  // Drop deleted contacts from the visible results after a delete.
+  useEffect(() => {
+    if (deletedIds.size === 0) return;
+    setHits((prev) => {
+      if (!prev) return prev;
+      const next = prev.filter((h) => !deletedIds.has(h.g_id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [deletedIds]);
+
   const needEmbed = status ? status.embedded < status.totalContacts : false;
 
   const doEmbed = async () => {
@@ -61,6 +89,7 @@ export function AiPanel({ onOpenContact, selectedId, status, onRefreshStatus, on
 
   const ask = async () => {
     if (!prompt.trim()) return;
+    if (selectionMode) onCancelSelection();
     setBusy(true);
     setError(null);
     setHits(null);
@@ -230,6 +259,17 @@ export function AiPanel({ onOpenContact, selectedId, status, onRefreshStatus, on
                   <button
                     type="button"
                     className="btn-ghost btn-sm"
+                    onClick={onToggleSelectionMode}
+                    title={selectionMode ? 'Stop selecting' : 'Select results to delete'}
+                  >
+                    <Icon name={selectionMode ? 'x' : 'check'} />{' '}
+                    {selectionMode ? 'Cancel' : 'Select'}
+                  </button>
+                )}
+                {hits.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn-ghost btn-sm"
                     onClick={() => void exportResults()}
                     disabled={exporting}
                     title="Download these results as an Excel workbook"
@@ -239,27 +279,56 @@ export function AiPanel({ onOpenContact, selectedId, status, onRefreshStatus, on
                 )}
               </div>
             </div>
+            {selectionMode && hits.length > 0 && (
+              <p className="select-hint">
+                Tap results to select them for deletion, then use the bar below.
+              </p>
+            )}
             {hits.length === 0 ? (
               <p style={{ marginTop: 8, fontSize: 12, color: 'var(--muted)' }}>No matches found.</p>
             ) : (
               <div className="match-list">
-                {hits.map((h) => (
-                  <button
-                    key={h.g_id}
-                    type="button"
-                    onClick={() => onOpenContact(h.g_id)}
-                    className={`contact-item match-item ${selectedId === h.g_id ? 'is-active' : ''}`}
-                  >
-                    <Avatar name={h.name} photo={h.photo_url} size={30} active={selectedId === h.g_id} />
-                    <span className="contact-item__body">
-                      <span className="contact-item__name" style={{ display: 'block' }}>{contactLabel(h)}</span>
-                      <span className="contact-item__sub" style={{ display: 'block' }}>
-                        {h.phones.map((p) => p.value).join(' · ') || h.emails.map((e) => e.value).join(' · ') || '—'}
+                {hits.map((h) => {
+                  const active = selectedId === h.g_id;
+                  const checked = selectedIds.has(h.g_id);
+                  const label = contactLabel(h);
+                  return (
+                    <button
+                      key={h.g_id}
+                      type="button"
+                      onClick={() =>
+                        selectionMode
+                          ? onToggleSelect(h.g_id, label)
+                          : onOpenContact(h.g_id)
+                      }
+                      className={`contact-item match-item ${active && !selectionMode ? 'is-active' : ''} ${selectionMode ? 'is-selecting' : ''} ${checked ? 'is-checked' : ''}`}
+                      aria-pressed={selectionMode ? checked : active}
+                      aria-label={selectionMode ? `${checked ? 'Deselect' : 'Select'} ${label}` : undefined}
+                    >
+                      {selectionMode && (
+                        <span
+                          className={`select-box ${checked ? 'is-checked' : ''}`}
+                          aria-hidden="true"
+                        >
+                          {checked && <Icon name="check" />}
+                        </span>
+                      )}
+                      <Avatar
+                        name={h.name}
+                        photo={h.photo_url}
+                        size={selectionMode ? 28 : 30}
+                        active={!selectionMode && active}
+                      />
+                      <span className="contact-item__body">
+                        <span className="contact-item__name" style={{ display: 'block' }}>{label}</span>
+                        <span className="contact-item__sub" style={{ display: 'block' }}>
+                          {h.phones.map((p) => p.value).join(' · ') || h.emails.map((e) => e.value).join(' · ') || '—'}
+                        </span>
                       </span>
-                    </span>
-                    <span className={`tag tag--sm ${selectedId === h.g_id ? 'tag--sand' : 'tag--sky'}`}>{h.via}</span>
-                  </button>
-                ))}
+                      <span className={`tag tag--sm ${active && !selectionMode ? 'tag--sand' : 'tag--sky'}`}>{h.via}</span>
+                    </button>
+                  );
+                })}
               </div>
             )}
           </section>

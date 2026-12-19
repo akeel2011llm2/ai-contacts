@@ -122,9 +122,13 @@ stored only in that user's private SQLite settings.
     time); click an entry to run the lookup again.
   - **Viewed** — the last 15 numbers explored (contact opened) or dialed (tap a
     `tel:` phone link), with the contact name and action shown; click an entry
-    to look the number up.
+    to look the number up. On first run after this feature shipped, existing
+    search history seeds the Viewed list so prior numbers are not lost.
   Recent lists are stored per user in that user's private SQLite settings, are
-  capped at 15 entries each, and each tab has its own Clear button.
+  capped at 15 entries each, and each tab has its own Clear button. Both the
+  Caller ID panel and the Recent card have a collapse button (chevron) that
+  hides their contents to save space; the collapsed/expanded state is
+  remembered per browser.
 - These providers use Truecaller's **unofficial** mobile API (or open-source
   clients built on it). They are not affiliated with Truecaller, may be
   rate-limited or blocked, and can change without notice. Only use them with
@@ -143,6 +147,11 @@ come from Ollama's `nomic-embed-text`. Per-provider model overrides:
 `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_API_TOKEN`,
 `GEMINI_CHAT_MODEL` / `GEMINI_EMBED_MODEL`, `OPENAI_CHAT_MODEL` /
 `OPENAI_EMBED_MODEL` — see `.env.example`.
+
+Ask AI result lists support **Select** mode: tap **Select**, choose one or more
+matches, then use the sticky bar to delete them through the same guarded
+confirmation (typing `DELETE`) used elsewhere. Deleted matches disappear from
+the result list immediately.
 
 ## Roadmap
 

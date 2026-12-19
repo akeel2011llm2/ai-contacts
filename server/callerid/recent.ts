@@ -94,6 +94,20 @@ export function clearRecentSearches(): void {
 /** Last 15 explored/dialed numbers for the current user, newest first. */
 export function getViewedNumbers(): ViewedNumber[] {
   const raw = getSetting(VIEWED_KEY);
+  if (raw === null) {
+    // First run after this feature shipped: seed Viewed from earlier search
+    // history so numbers the user already looked at are not missing.
+    const seeded: ViewedNumber[] = getRecentSearches().map((entry) => ({
+      id: entry.id,
+      number: entry.number,
+      name: entry.localName ?? entry.externalName ?? null,
+      contactId: null,
+      source: 'explored',
+      at: entry.at,
+    }));
+    setSetting(VIEWED_KEY, JSON.stringify(seeded));
+    return seeded;
+  }
   if (!raw) return [];
   try {
     const parsed = JSON.parse(raw) as unknown;

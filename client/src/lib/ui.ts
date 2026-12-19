@@ -73,6 +73,30 @@ export function useTheme(): 'light' | 'dark' {
   return theme;
 }
 
+/** Remember whether a panel is collapsed in localStorage. */
+export function useCollapsed(key: string, defaultCollapsed = false): [boolean, () => void] {
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem(key);
+      return saved === null ? defaultCollapsed : saved === '1';
+    } catch {
+      return defaultCollapsed;
+    }
+  });
+  const toggle = () => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(key, next ? '1' : '0');
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  };
+  return [collapsed, toggle];
+}
+
 let toastTimer: number | undefined;
 
 export function toast(message: string): void {

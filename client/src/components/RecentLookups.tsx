@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { RecentSearch, ViewedNumber } from '../lib/api';
+import { useCollapsed } from '../lib/ui';
 import { Icon } from './Icon';
 
 type Mode = 'searched' | 'viewed';
@@ -54,22 +55,45 @@ function timeAgo(iso: string): string {
 
 export function RecentLookups({ searched, viewed, onPick, onClear }: Props) {
   const [mode, setMode] = useState<Mode>('searched');
+  const [collapsed, toggleCollapsed] = useCollapsed('ui-recent-collapsed');
   const entries = mode === 'searched' ? searched : viewed;
 
   return (
-    <section className="card recent-card" aria-label="Recent numbers">
+    <section
+      className={`card recent-card${collapsed ? ' is-collapsed' : ''}`}
+      aria-label="Recent numbers"
+    >
       <div className="recent-card__head">
-        <div>
+        <div className="recent-card__title">
           <span className="eyebrow">Recent</span>
           <h2 className="section-title">Last 15 numbers</h2>
+          {collapsed && (
+            <span className="recent-card__summary">
+              {searched.length} searched · {viewed.length} viewed
+            </span>
+          )}
         </div>
-        {entries.length > 0 && (
-          <button type="button" className="btn-ghost btn-sm" onClick={() => onClear(mode)}>
-            <Icon name="trash" /> Clear
+        <div className="recent-card__actions">
+          {!collapsed && entries.length > 0 && (
+            <button type="button" className="btn-ghost btn-sm" onClick={() => onClear(mode)}>
+              <Icon name="trash" /> Clear
+            </button>
+          )}
+          <button
+            type="button"
+            className="collapse-btn"
+            onClick={toggleCollapsed}
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? 'Expand recent numbers' : 'Collapse recent numbers'}
+            title={collapsed ? 'Expand' : 'Collapse'}
+          >
+            <Icon name="chev" />
           </button>
-        )}
+        </div>
       </div>
 
+      {!collapsed && (
+        <>
       <div className="recent-tabs" role="tablist" aria-label="Recent number lists">
         <button
           type="button"
@@ -195,6 +219,8 @@ export function RecentLookups({ searched, viewed, onPick, onClear }: Props) {
             ))}
           </ul>
         ))}
+        </>
+      )}
     </section>
   );
 }
